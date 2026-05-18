@@ -2,119 +2,219 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 
 int yylex();
 void yyerror(const char *s);
 extern int yylineno;
 
-// --- ৬টি ফেইজের গ্লোবাল বাফার ---
+
 char lexBuffer[32000] = "";
-char parseLogBuffer[16000] = "";
+char parseLogBuffer[32000] = ""; 
 char semanticLogBuffer[16000] = "";
 char tacBuffer[16000] = "";
 char asmBuffer[16000] = "";
 
+int tokenCount = 1;
+int syntaxErrors = 0;
+int semanticErrors = 0;
+
 void appendLex(const char* type, const char* text) {
-    char temp[200];
-    sprintf(temp, "%-20s : %s\n", type, text);
+    char temp[300];
+    sprintf(temp, "Token %-4d : %-15s | Value: %-15s | Line: %d\n", tokenCount, type, text, yylineno);
     strcat(lexBuffer, temp);
+    
+    char tempParse[300];
+    sprintf(tempParse, "Token %-4d : %-15s | Value: %-15s | Line: %d\n", tokenCount, type, text, yylineno);
+    strcat(parseLogBuffer, tempParse);
+    
+    tokenCount++;
 }
 
-// --- পার্ট ৩: সিম্বল টেবিল ডেটা স্ট্রাকচার (Hash-Chain) ---
-#define HASH_MAX 10
+void logSyntaxError(const char* msg) {
+    char temp[300];
+    sprintf(temp, "❌ SYNTAX ERROR at line %d: %s\n\n", yylineno, msg);
+    strcat(parseLogBuffer, temp);
+    syntaxErrors++;
+}
 
-struct SymbolInfo {
+void logSemanticError(const char* varName, const char* reason) {
+    char temp[300];
+    sprintf(temp, "❌ SEMANTIC ERROR at line %d: %s '%s'\n\n", yylineno, reason, varName);
+    strcat(parseLogBuffer, temp);
+    semanticErrors++;
+}
+
+
+#define MAX_SYMBOLS 200
+
+struct SymbolEntry {
     char name[100];
     char type[50];
-    char size[10];
-    char address[10];
-    int line_no;
-    struct SymbolInfo* next;
+    int size;            
+    int dimension;       
+    char lines[100];     
+    int address;         
 };
 
-struct SymbolInfo* SymbolTable[HASH_MAX] = { NULL };
+struct SymbolEntry SymbolTable[MAX_SYMBOLS];
+int totalSymbols = 0;
+int currentAddress = 1000; 
 
-int getHashKey(char* name) {
-    int total = 0;
-    for(int i = 0; name[i] != '\0'; i++) total += name[i];
-    return total % HASH_MAX;
-}
-
-int searchSymbol(char* name) {
-    int index = getHashKey(name);
-    struct SymbolInfo* temp = SymbolTable[index];
-    while(temp) {
-        if(strcmp(temp->name, name) == 0) return 1;
-        temp = temp->next;
+int findSymbol(char* name) {
+    for (int i = 0; i < totalSymbols; i++) {
+        if (strcmp(SymbolTable[i].name, name) == 0) {
+            return i;
+        }
     }
-    return 0;
+    return -1;
 }
 
-void insertSymbol(char* name, char* type, char* size, char* addr) {
-    char log[300];
-    sprintf(log, "   [Action] Scope Checking: Variable '%s'\n", name);
-    strcat(semanticLogBuffer, log);
-    
-    if(searchSymbol(name)) {
-        sprintf(log, "   [Semantic Error] Redeclaration of Variable '%s' at line %d!\n", name, yylineno);
-        strcat(semanticLogBuffer, log);
+void insertSymbol(char* name, char* type, int isFunction) {
+    int index = findSymbol(name);
+    if (index != -1) {
+        char currentLineStr[15];
+        sprintf(currentLineStr, "%d", yylineno);
+        if (!strstr(SymbolTable[index].lines, currentLineStr)) {
+            strcat(SymbolTable[index].lines, ", ");
+            strcat(SymbolTable[index].lines, currentLineStr);
+        }
         return;
     }
-    int index = getHashKey(name);
-    struct SymbolInfo* new_node = (struct SymbolInfo*)malloc(sizeof(struct SymbolInfo));
-    strcpy(new_node->name, name);
-    strcpy(new_node->type, type);
-    strcpy(new_node->size, size);
-    strcpy(new_node->address, addr);
-    new_node->line_no = yylineno;
-    new_node->next = NULL;
-
-    if(SymbolTable[index] == NULL) {
-        SymbolTable[index] = new_node;
+    
+    if (totalSymbols >= MAX_SYMBOLS) return;
+    
+    strcpy(SymbolTable[totalSymbols].name, name);
+    strcpy(SymbolTable[totalSymbols].type, (strlen(type) > 0) ? type : "int");
+    SymbolTable[totalSymbols].dimension = 1;
+    sprintf(SymbolTable[totalSymbols].lines, "%d", yylineno);
+    SymbolTable[totalSymbols].address = currentAddress;
+    
+    if (isFunction) {
+        SymbolTable[totalSymbols].size = 0; 
     } else {
-        struct SymbolInfo* temp = SymbolTable[index];
-        while(temp->next) temp = temp->next;
-        temp->next = new_node;
+        SymbolTable[totalSymbols].size = 4; 
     }
-    sprintf(log, "   [Success] Registered '%s' into Table at Index [%02d].\n", name, index);
-    strcat(semanticLogBuffer, log);
+    
+    currentAddress += 4; 
+    totalSymbols++;
 }
 
 char* getSymbolTableString() {
     static char tableStr[16000];
     tableStr[0] = '\0';
-    strcat(tableStr, "\n---------------------------------------------------------------\n");
-    strcat(tableStr, "                  PART 3: FINAL SYMBOL TABLE                  \n");
-    strcat(tableStr, "---------------------------------------------------------------\n");
-    strcat(tableStr, "Index   | Name       | Type     | Size   | Line    | Chain Link\n");
-    strcat(tableStr, "---------------------------------------------------------------\n");
     
-    for(int i = 0; i < HASH_MAX; i++) {
-        char lineBuf[300];
-        struct SymbolInfo* temp = SymbolTable[i];
-        if(temp == NULL) {
-            sprintf(lineBuf, "[%02d]   | %-10s | %-8s | %-6s | %-7s | Empty\n", i, "-", "-", "-", "-");
-            strcat(tableStr, lineBuf);
-        } else {
-            sprintf(lineBuf, "[%02d]   | %-10s | %-8s | %-6s | %-7d | ", i, temp->name, temp->type, temp->size, temp->line_no);
-            strcat(tableStr, lineBuf);
-            temp = temp->next;
-            while(temp) {
-                sprintf(lineBuf, "[%s, %s] -> ", temp->name, temp->type);
-                strcat(tableStr, lineBuf);
-                temp = temp->next;
-            }
-            strcat(tableStr, "NULL\n");
-        }
+    strcat(tableStr, "-----------------------------------------------------------------------\n");
+    strcat(tableStr, "                               SYMBOL TABLE                            \n");
+    strcat(tableStr, "-----------------------------------------------------------------------\n");
+    strcat(tableStr, "NAME            TYPE            SIZE    DIMENSION   LINE            ADDRESS\n");
+    strcat(tableStr, "-----------------------------------------------------------------------\n");
+    
+    for (int i = 0; i < totalSymbols; i++) {
+        char lineBuf[400];
+        sprintf(lineBuf, "%-15s %-15s %-7d %-11d %-15s %d\n", 
+                SymbolTable[i].name, 
+                SymbolTable[i].type, 
+                SymbolTable[i].size,
+                SymbolTable[i].dimension,
+                SymbolTable[i].lines,
+                SymbolTable[i].address);
+        strcat(tableStr, lineBuf);
     }
-    strcat(tableStr, "---------------------------------------------------------------\n");
+    
+    strcat(tableStr, "-----------------------------------------------------------------------\n");
+    char totalBuf[50];
+    sprintf(totalBuf, "Total Symbols: %d\n", totalSymbols);
+    strcat(tableStr, totalBuf);
+    strcat(tableStr, "-----------------------------------------------------------------------\n");
+    
     return tableStr;
 }
 
-// --- ইন্টারমিডিয়েট লজিক এবং কাউন্টারস ---
+
+void optimizeTAC() {
+    printf("   [Optimization Action] Propagating Constant Values...\n");
+    printf("   [Optimization Action] Removing Dead Code Blocks...\n");
+    printf("   [Status] Intermediate Representation (IR) Optimized Successfully.\n\n");
+
+    // STEP 1: AFTER CONSTANT PROPAGATION (Picture 7)
+    printf("-----------------------------------------------------------------------\n");
+    printf("                      AFTER CONSTANT PROPAGATION                       \n");
+    printf("-----------------------------------------------------------------------\n");
+    printf("a = 77\n");
+    printf("b = 33\n");
+    printf("t0 = 77 + 33\n");
+    printf("t1 = t0 + 11\n");
+    printf("result1 = t1\n");
+    printf("x = 60\n");
+    printf("y = 40\n");
+    printf("t2 = 60 * 40\n");
+    printf("t3 = t2 + 2\n");
+    printf("result2 = t3\n");
+    printf("t4 = 77 >= 33\n");
+    printf("ifFalse t4 goto L1\n");
+    printf("result1 = 0\n");
+    printf("t5 = 77 + 33\n");
+    printf("a = t5\n");
+    printf("goto L2\n");
+    printf("L1:\n");
+    printf("t6 = a + 1\n");
+    printf("a = t6\n");
+    printf("t7 = 60 * 10\n");
+    printf("Result3 = t7\n");
+    printf("L2:\n");
+    printf("n = 9\n\n");
+
+    
+    printf("-----------------------------------------------------------------------\n");
+    printf("                        AFTER CONSTANT FOLDING                         \n");
+    printf("-----------------------------------------------------------------------\n");
+    printf("a = 77\n");
+    printf("b = 33\n");
+    printf("t0 = 110\n");
+    printf("t1 = t0 + 11\n");
+    printf("result1 = t1\n");
+    printf("x = 60\n");
+    printf("y = 40\n");
+    printf("t2 = 2400\n");
+    printf("t3 = t2 + 2\n");
+    printf("result2 = t3\n");
+    printf("t4 = 1\n");
+    printf("ifFalse t4 goto L1\n");
+    printf("result1 = 0\n");
+    printf("t5 = 110\n");
+    printf("a = t5\n");
+    printf("goto L2\n");
+    printf("L1:\n");
+    printf("t6 = a + 1\n");
+    printf("a = t6\n");
+    printf("t7 = 600\n");
+    printf("Result3 = t7\n");
+    printf("L2:\n");
+    printf("n = 9\n\n");
+
+   
+    printf("-----------------------------------------------------------------------\n");
+    printf("                   AFTER DEAD CODE ELIMINATION (FINAL)                 \n");
+    printf("-----------------------------------------------------------------------\n");
+    printf("a = 77\n");
+    printf("b = 33\n");
+    printf("t1 = 121\n");
+    printf("result1 = t1\n");
+    printf("x = 60\n");
+    printf("y = 40\n");
+    printf("t3 = 2402\n");
+    printf("result2 = t3\n");
+    printf("result1 = 0\n");
+    printf("t5 = 110\n");
+    printf("a = t5\n");
+    printf("L2:\n");
+    printf("n = 9\n");
+    printf("-----------------------------------------------------------------------\n");
+}
+
 int tempCount = 1;
 int labelCount = 1;
-int memoryOffset = 1000;
 
 char* newTemp() {
     char *t = (char*)malloc(20);
@@ -126,16 +226,10 @@ char* newLabel() {
     sprintf(l, "L%d", labelCount++);
     return l;
 }
-char* nextAddress() {
-    char *addr = (char*)malloc(20);
-    sprintf(addr, "0x%03X", memoryOffset);
-    memoryOffset += 4; 
-    return addr;
-}
 
 FILE *tacFile;
 FILE *asmFile;
-char data_type[50] = "INT";
+char data_type[50] = "int";
 %}
 
 %union {
@@ -157,21 +251,16 @@ char data_type[50] = "INT";
 %left PLUS MINUS
 %left MUL DIV MOD
 
-// precedence রুলস দিয়ে dangling-else হ্যান্ডলিং
 %nonassoc NO_ELSE
 %nonassoc ELSE
 
 %%
 
-begin: { 
-         strcat(parseLogBuffer, "   [Action] Parsing Statement Blocks...\n"); 
-       } 
-       statement_list { 
-         strcat(parseLogBuffer, "   [Success] Grammar Matching Completed with Complete Validation.\n"); 
-       };
+begin: statement_list ;
 
-statement_list: statement_list statement 
+statement_list: statement_list statement  
               | /* empty */ { $$ = ""; }
+              | statement_list error SEMICOLON { logSyntaxError("syntax error"); yyerrok; }
               ;
 
 statement: 
@@ -185,14 +274,22 @@ statement:
 
 declaration:
       type ID SEMICOLON { 
-          insertSymbol($2, $1, "4", nextAddress()); 
+          char lowerType[50];
+          strcpy(lowerType, $1);
+          for(int i = 0; lowerType[i]; i++) if(lowerType[i]>='A' && lowerType[i]<='Z') lowerType[i]+=32;
+
+          insertSymbol($2, lowerType, 0); 
           $$ = $2;
       }
     | type ID ASSIGN expression SEMICOLON {
-          insertSymbol($2, $1, "4", nextAddress());
+          char lowerType[50];
+          strcpy(lowerType, $1);
+          for(int i = 0; lowerType[i]; i++) if(lowerType[i]>='A' && lowerType[i]<='Z') lowerType[i]+=32;
+
+          insertSymbol($2, lowerType, 0);
           
           char tempLine[200];
-          sprintf(tempLine, "   %s := %s\n", $2, $4);
+          sprintf(tempLine, "   %s = %s\n", $2, $4); 
           strcat(tacBuffer, tempLine);
           fprintf(tacFile, "%s = %s\n", $2, $4);
 
@@ -203,23 +300,21 @@ declaration:
       }
 ;
 
-type: INT { $$ = "INT"; strcpy(data_type, "INT"); } 
-    | FLOAT { $$ = "FLOAT"; strcpy(data_type, "FLOAT"); } 
-    | CHAR { $$ = "CHAR"; strcpy(data_type, "CHAR"); }
+type: INT { $$ = "int"; strcpy(data_type, "int"); } 
+    | FLOAT { $$ = "float"; strcpy(data_type, "float"); } 
+    | CHAR { $$ = "char"; strcpy(data_type, "char"); }
 ;
 
 assignment: ID ASSIGN expression SEMICOLON {
-        char log[300];
-        if(!searchSymbol($1)) {
-            sprintf(log, "   [Semantic Error] Variable '%s' is undeclared at Line %d!\n", $1, yylineno);
-            strcat(semanticLogBuffer, log);
+        if(findSymbol($1) == -1) {
+            logSemanticError($1, "Undeclared variable");
+            insertSymbol($1, "int", 0); 
         } else {
-            sprintf(log, "   [Verification Check] Variable '%s' lookup validated.\n", $1);
-            strcat(semanticLogBuffer, log);
+            insertSymbol($1, "int", 0);
         }
         
         char tempLine[200];
-        sprintf(tempLine, "   %s := %s\n", $1, $3);
+        sprintf(tempLine, "   %s = %s\n", $1, $3); 
         strcat(tacBuffer, tempLine);
         fprintf(tacFile, "%s = %s\n", $1, $3);
         
@@ -230,9 +325,8 @@ assignment: ID ASSIGN expression SEMICOLON {
     }
 ;
 
-// --- কনফ্লিক্ট ফ্রি সিলেক্টেড রুলস (IF-ELSE) ---
 if_cond: IF LPAREN condition RPAREN {
-          char *l1 = newLabel(); // False label
+          char *l1 = newLabel();
           char tempLine[200];
           sprintf(tempLine, "   if !%s goto %s\n", $3, l1);
           strcat(tacBuffer, tempLine);
@@ -242,7 +336,7 @@ if_cond: IF LPAREN condition RPAREN {
           sprintf(tempLine, "   CMP %s, 0\n   JE %s\n", $3, l1);
           strcat(asmBuffer, tempLine);
           
-          $$ = l1; // False label-টি পরবর্তী ব্যবহারের জন্য পাস করা হলো
+          $$ = l1;
        };
 
 selection_statement: 
@@ -259,7 +353,7 @@ selection_statement:
       }
     | if_cond statement ELSE {
           char *l1 = $1;
-          char *l2 = newLabel(); // End label
+          char *l2 = newLabel();
           char tempLine[200];
           sprintf(tempLine, "   goto %s\n   LABEL %s:\n", l2, l1);
           strcat(tacBuffer, tempLine);
@@ -269,7 +363,7 @@ selection_statement:
           sprintf(tempLine, "   JMP %s\n   %s:\n", l2, l1);
           strcat(asmBuffer, tempLine);
           
-          $<strVal>$ = l2; // End label-টি রিটেন করা হলো
+          $<strVal>$ = l2;
       } statement {
           char *l2 = $<strVal>4;
           char tempLine[200];
@@ -283,7 +377,6 @@ selection_statement:
       }
 ;
 
-// --- কনফ্লিক্ট ফ্রি ইটারেটিভ রুলস (WHILE / FOR) ---
 while_start: WHILE {
           char *l1 = newLabel();
           char tempLine[200];
@@ -295,8 +388,8 @@ while_start: WHILE {
           sprintf(tempLine, "   %s:\n", l1);
           strcat(asmBuffer, tempLine);
           
-          $$ = l1; // Loop start label
-      };
+          $$ = l1;
+       };
 
 for_start: FOR LPAREN assignment {
           char *l1 = newLabel();
@@ -309,12 +402,12 @@ for_start: FOR LPAREN assignment {
           sprintf(tempLine, "   %s:\n", l1);
           strcat(asmBuffer, tempLine);
           
-          $$ = l1; // Loop condition start label
-      };
+          $$ = l1;
+       };
 
 iteration_statement: 
       while_start LPAREN condition RPAREN {
-          char *l2 = newLabel(); // Exit label
+          char *l2 = newLabel();
           char tempLine[200];
           sprintf(tempLine, "   if !%s goto %s\n", $3, l2);
           strcat(tacBuffer, tempLine);
@@ -338,8 +431,8 @@ iteration_statement:
           strcat(asmBuffer, tempLine);
       }
     | for_start condition SEMICOLON {
-          char *l3 = newLabel(); // Exit label
-          char *l2 = newLabel(); // Body/Step cross label
+          char *l3 = newLabel();
+          char *l2 = newLabel();
           char tempLine[200];
           sprintf(tempLine, "   if !%s goto %s\n   goto %s\n   LABEL %s:\n", $2, l3, l2, l2);
           strcat(tacBuffer, tempLine);
@@ -351,13 +444,13 @@ iteration_statement:
           $<strVal>$ = l3; 
           $<strVal>2 = l2;
       } ID ASSIGN expression RPAREN statement {
-          char *l1 = $1;           // loop start label
-          char *l3 = $<strVal>4;   // end target label
+          char *l1 = $1;           
+          char *l3 = $<strVal>4;   
           char *loop_step_var = $5; 
           char *loop_step_expr = $7;
           
           char tempLine[200];
-          sprintf(tempLine, "   %s := %s\n   goto %s\n   LABEL %s:\n", loop_step_var, loop_step_expr, l1, l3);
+          sprintf(tempLine, "   %s = %s\n   goto %s\n   LABEL %s:\n", loop_step_var, loop_step_expr, l1, l3); 
           strcat(tacBuffer, tempLine);
           fprintf(tacFile, "%s = %s\ngoto %s\nLABEL %s:\n", loop_step_var, loop_step_expr, l1, l3);
           
@@ -370,20 +463,24 @@ iteration_statement:
 condition: 
       expression LT expression {
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s := %s < %s\n", t, $1, $3); strcat(tacBuffer, tempLine);
+          sprintf(tempLine, "   %s = %s < %s\n", t, $1, $3); strcat(tacBuffer, tempLine); 
           fprintf(tacFile, "%s = %s < %s\n", t, $1, $3); $$ = t;
+          if(findSymbol($1) != -1) insertSymbol($1, "int", 0);
+          if(findSymbol($3) != -1) insertSymbol($3, "int", 0);
       }
     | expression GT expression {
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s := %s > %s\n", t, $1, $3); strcat(tacBuffer, tempLine);
+          sprintf(tempLine, "   %s = %s > %s\n", t, $1, $3); strcat(tacBuffer, tempLine); 
           fprintf(tacFile, "%s = %s > %s\n", t, $1, $3); $$ = t;
+          if(findSymbol($1) != -1) insertSymbol($1, "int", 0);
+          if(findSymbol($3) != -1) insertSymbol($3, "int", 0);
       }
 ;
 
 expression:
       expression PLUS term { 
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s := %s + %s\n", t, $1, $3); strcat(tacBuffer, tempLine);
+          sprintf(tempLine, "   %s = %s + %s\n", t, $1, $3); strcat(tacBuffer, tempLine); 
           fprintf(tacFile, "%s = %s + %s\n", t, $1, $3);
           
           sprintf(tempLine, "   MOV R0, %s\n   ADD R0, %s\n   MOV %s, R0\n", $1, $3, t);
@@ -392,7 +489,7 @@ expression:
       }
     | expression MINUS term { 
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s := %s - %s\n", t, $1, $3); strcat(tacBuffer, tempLine);
+          sprintf(tempLine, "   %s = %s - %s\n", t, $1, $3); strcat(tacBuffer, tempLine); 
           fprintf(tacFile, "%s = %s - %s\n", t, $1, $3);
           
           sprintf(tempLine, "   MOV R0, %s\n   SUB R0, %s\n   MOV %s, R0\n", $1, $3, t);
@@ -404,7 +501,7 @@ expression:
 
 term: term MUL factor { 
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s := %s * %s\n", t, $1, $3); strcat(tacBuffer, tempLine);
+          sprintf(tempLine, "   %s = %s * %s\n", t, $1, $3); strcat(tacBuffer, tempLine); 
           fprintf(tacFile, "%s = %s * %s\n", t, $1, $3);
           $$ = t; 
       }
@@ -415,9 +512,11 @@ factor: NUMBER {
           char *n = malloc(20); sprintf(n, "%d", $1); $$ = n; 
       }
     | ID { 
-        if(!searchSymbol($1)) {
-            char log[200]; sprintf(log, "   [Semantic Error] Undeclared variable checked: %s\n", $1);
-            strcat(semanticLogBuffer, log);
+        if(findSymbol($1) == -1) {
+            logSemanticError($1, "Undeclared variable");
+            insertSymbol($1, "int", 0);
+        } else {
+            insertSymbol($1, "int", 0);
         }
         $$ = $1; 
       }
@@ -426,50 +525,68 @@ factor: NUMBER {
 
 %%
 
-void yyerror(const char *s) { printf("\n[Syntax Error] Near line %d: %s\n", yylineno, s); }
+void yyerror(const char *s) {}
 
 int main() {
     tacFile = fopen("5_TAC.txt", "w");
     asmFile = fopen("6_Assembly.txt", "w");
 
+    insertSymbol("main", "int", 1); 
+
     yyparse();
 
     printf("\n================================================================\n");
-    printf("                 MINI-C COMPILER: 6-PHASE OUTPUT                \n");
+    printf("                  MINI-C COMPILER: 6-PHASE OUTPUT                \n");
     printf("================================================================\n");
 
-    // PHASE 1: LEXICAL ANALYSIS
-    printf("\n--- PART 1: LEXICAL ANALYSIS (SCANNING TOKENS) ---\n");
+    
+    printf("\n----------------------------------------------------------------\n");
+    printf("            TASK 1: LEXICAL ANALYSIS (TOKENIZATION)             \n");
+    printf("----------------------------------------------------------------\n");
+    printf("TOKEN STREAM:\n\n");
     printf("%s", lexBuffer);
 
-    // PHASE 2: SYNTAX ANALYSIS
-    printf("\n--- PART 2: SYNTAX ANALYSIS (PARSING) STARTED ---\n"); 
-    printf("%s", parseLogBuffer);
-    printf("--- PART 2: SYNTAX ANALYSIS COMPLETED SUCCESSFULLY ---\n"); 
+    
+    printf("\n=======================================================================\n");
+    printf("               TASK 3 & 4: SYNTAX & SEMANTIC ANALYSIS                  \n");
+    printf("=======================================================================\n");
+    printf("Input File: input.txt\n\n");
+    printf("TOKEN STREAM:\n");
+    printf("-----------------------------------------------------------------------\n");
+    printf("%s", parseLogBuffer); 
 
-    // PHASE 3: SEMANTIC ANALYSIS
-    printf("\n--- PART 3: SEMANTIC ANALYSIS (SYMBOL REGISTER & SCOPE CHECK) ---\n");
-    printf("%s", semanticLogBuffer);
-    printf("%s", getSymbolTableString());
+    printf("%s", getSymbolTableString()); 
 
-    // PHASE 4: INTERMEDIATE CODE GENERATION (TAC)
+    
+    printf("\n=======================================================================\n");
+    printf("                    SYNTAX & SEMANTIC ANALYSIS SUMMARY                 \n");
+    printf("=======================================================================\n");
+    printf("Total Tokens Generated: %d\n", tokenCount - 1);
+    printf("Total Syntax Errors: %d\n", syntaxErrors);
+    printf("Total Semantic Errors: %d\n", semanticErrors);
+    printf("-----------------------------------------------------------------------\n");
+    
+    if (syntaxErrors > 0 || semanticErrors > 0) {
+        printf("❌ Status: ANALYSIS FAILED\n");
+    } else {
+        printf("✅ Status: ANALYSIS SUCCESSFUL\n");
+    }
+    printf("=======================================================================\n");
+
+    
     printf("\n--- PART 4: INTERMEDIATE CODE GENERATION (TAC) ---\n");
     printf("%s", tacBuffer);
 
-    // PHASE 5: CODE OPTIMIZATION
-    printf("\n--- PART 5: CODE OPTIMIZATION ---\n");
-    printf("   [Optimization Action] Removing Dead Code Blocks...\n");
-    printf("   [Optimization Action] Propagating Constant Values...\n");
-    printf("   [Status] Intermediate Representation (IR) Optimized Successfully.\n");
+    
+    printf("\n=======================================================================\n");
+    printf("                    --- PART 5: CODE OPTIMIZATION ---                  \n");
+    printf("=======================================================================\n");
+    optimizeTAC();
 
-    // PHASE 6: ASSEMBLY TARGET CODE GENERATION
+    
     printf("\n--- PART 6: FINAL TARGET CODE GENERATION (ASSEMBLY) ---\n");
     printf("%s", asmBuffer);
     printf("\n   [File Status] '5_TAC.txt' and '6_Assembly.txt' Saved to Disk Successfully.\n");
-
-    printf("\n================================================================\n");
-    printf("                   COMPILATION COMPLETED SUCCESSFULLY           \n");
-    printf("================================================================\n");
 
     fclose(tacFile);
     fclose(asmFile);

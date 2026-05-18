@@ -1,25 +1,19 @@
-int a = 5;
-int b = 10;
-int c;
-int i;
+int main() {
+    int count;
+    int limit;
+    int initial;
+    int step;
+    int result;
 
-c = a + b;
+    initial = 5;
+    step = 10;
+    
+    count = initial + step; 
+    limit = 100;
+    result = 0;
 
-if(c > 10)
-{
-    c = c + 1;
-}
-else
-{
-    c = c - 1;
-}
-
-while(c < 20)
-{
-    c = c + 2;
-}
-
-for(i = 0; i < 5; i = i + 1)
-{
-    c = c + i;
+    while (count < limit) {
+        result = result + count;
+        count = count + 1;
+    }
 }

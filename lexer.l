@@ -17,7 +17,7 @@ NUMBER      {DIGIT}+
 
 %%
 
-[ \t\r]+            ; /* হোয়াইটস্পেস ইগনোর */
+[ \t\r]+            ; 
 \n                  ; 
 
 "int"               { appendLex("KEYWORD", yytext); return INT; }
@@ -63,8 +63,8 @@ NUMBER      {DIGIT}+
                         return ID; 
                     }
 
-"//".* ; /* সিঙ্গেল লাইন কমেন্ট ইগনোর */
-"/*"([^*]|\*+[^*/])*\*+"/" ; /* মাল্টিলাইন কমেন্ট ইগনোর */
+"//".* ; 
+"/*"([^*]|\*+[^*/])*\*+"/" ; 
 
 .                   { printf("LEXICAL ERROR at line %d : Invalid token %s\n", yylineno, yytext); }
 

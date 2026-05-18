@@ -1,33 +1,19 @@
 MOV R1, 5
-MOV a, R1
+MOV initial, R1
 MOV R1, 10
-MOV b, R1
+MOV step, R1
 MOV R1, t1
-MOV c, R1
-CMP t2, 0
-JE L1
-MOV R1, t3
-MOV c, R1
-JMP L2
-L1:
-MOV R1, t4
-MOV c, R1
-L2:
-L3:
-CMP t5, 0
-JE L4
-MOV R1, t6
-MOV c, R1
-JMP L3
-L4:
+MOV count, R1
+MOV R1, 100
+MOV limit, R1
 MOV R1, 0
-MOV i, R1
-L5:
-CMP t7, 0
-JE L6
-MOV R1, t9
-MOV c, R1
-MOV R1, t8
-MOV i, R1
-JMP L5
-L6:
+MOV result, R1
+L1:
+CMP t2, 0
+JE L2
+MOV R1, t3
+MOV result, R1
+MOV R1, t4
+MOV count, R1
+JMP L1
+L2:

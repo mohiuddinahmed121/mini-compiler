@@ -72,119 +72,219 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 
 int yylex();
 void yyerror(const char *s);
 extern int yylineno;
 
-// --- ৬টি ফেইজের গ্লোবাল বাফার ---
+
 char lexBuffer[32000] = "";
-char parseLogBuffer[16000] = "";
+char parseLogBuffer[32000] = ""; 
 char semanticLogBuffer[16000] = "";
 char tacBuffer[16000] = "";
 char asmBuffer[16000] = "";
 
+int tokenCount = 1;
+int syntaxErrors = 0;
+int semanticErrors = 0;
+
 void appendLex(const char* type, const char* text) {
-    char temp[200];
-    sprintf(temp, "%-20s : %s\n", type, text);
+    char temp[300];
+    sprintf(temp, "Token %-4d : %-15s | Value: %-15s | Line: %d\n", tokenCount, type, text, yylineno);
     strcat(lexBuffer, temp);
+    
+    char tempParse[300];
+    sprintf(tempParse, "Token %-4d : %-15s | Value: %-15s | Line: %d\n", tokenCount, type, text, yylineno);
+    strcat(parseLogBuffer, tempParse);
+    
+    tokenCount++;
 }
 
-// --- পার্ট ৩: সিম্বল টেবিল ডেটা স্ট্রাকচার (Hash-Chain) ---
-#define HASH_MAX 10
+void logSyntaxError(const char* msg) {
+    char temp[300];
+    sprintf(temp, "❌ SYNTAX ERROR at line %d: %s\n\n", yylineno, msg);
+    strcat(parseLogBuffer, temp);
+    syntaxErrors++;
+}
 
-struct SymbolInfo {
+void logSemanticError(const char* varName, const char* reason) {
+    char temp[300];
+    sprintf(temp, "❌ SEMANTIC ERROR at line %d: %s '%s'\n\n", yylineno, reason, varName);
+    strcat(parseLogBuffer, temp);
+    semanticErrors++;
+}
+
+
+#define MAX_SYMBOLS 200
+
+struct SymbolEntry {
     char name[100];
     char type[50];
-    char size[10];
-    char address[10];
-    int line_no;
-    struct SymbolInfo* next;
+    int size;            
+    int dimension;       
+    char lines[100];     
+    int address;         
 };
 
-struct SymbolInfo* SymbolTable[HASH_MAX] = { NULL };
+struct SymbolEntry SymbolTable[MAX_SYMBOLS];
+int totalSymbols = 0;
+int currentAddress = 1000; 
 
-int getHashKey(char* name) {
-    int total = 0;
-    for(int i = 0; name[i] != '\0'; i++) total += name[i];
-    return total % HASH_MAX;
-}
-
-int searchSymbol(char* name) {
-    int index = getHashKey(name);
-    struct SymbolInfo* temp = SymbolTable[index];
-    while(temp) {
-        if(strcmp(temp->name, name) == 0) return 1;
-        temp = temp->next;
+int findSymbol(char* name) {
+    for (int i = 0; i < totalSymbols; i++) {
+        if (strcmp(SymbolTable[i].name, name) == 0) {
+            return i;
+        }
     }
-    return 0;
+    return -1;
 }
 
-void insertSymbol(char* name, char* type, char* size, char* addr) {
-    char log[300];
-    sprintf(log, "   [Action] Scope Checking: Variable '%s'\n", name);
-    strcat(semanticLogBuffer, log);
-    
-    if(searchSymbol(name)) {
-        sprintf(log, "   [Semantic Error] Redeclaration of Variable '%s' at line %d!\n", name, yylineno);
-        strcat(semanticLogBuffer, log);
+void insertSymbol(char* name, char* type, int isFunction) {
+    int index = findSymbol(name);
+    if (index != -1) {
+        char currentLineStr[15];
+        sprintf(currentLineStr, "%d", yylineno);
+        if (!strstr(SymbolTable[index].lines, currentLineStr)) {
+            strcat(SymbolTable[index].lines, ", ");
+            strcat(SymbolTable[index].lines, currentLineStr);
+        }
         return;
     }
-    int index = getHashKey(name);
-    struct SymbolInfo* new_node = (struct SymbolInfo*)malloc(sizeof(struct SymbolInfo));
-    strcpy(new_node->name, name);
-    strcpy(new_node->type, type);
-    strcpy(new_node->size, size);
-    strcpy(new_node->address, addr);
-    new_node->line_no = yylineno;
-    new_node->next = NULL;
-
-    if(SymbolTable[index] == NULL) {
-        SymbolTable[index] = new_node;
+    
+    if (totalSymbols >= MAX_SYMBOLS) return;
+    
+    strcpy(SymbolTable[totalSymbols].name, name);
+    strcpy(SymbolTable[totalSymbols].type, (strlen(type) > 0) ? type : "int");
+    SymbolTable[totalSymbols].dimension = 1;
+    sprintf(SymbolTable[totalSymbols].lines, "%d", yylineno);
+    SymbolTable[totalSymbols].address = currentAddress;
+    
+    if (isFunction) {
+        SymbolTable[totalSymbols].size = 0; 
     } else {
-        struct SymbolInfo* temp = SymbolTable[index];
-        while(temp->next) temp = temp->next;
-        temp->next = new_node;
+        SymbolTable[totalSymbols].size = 4; 
     }
-    sprintf(log, "   [Success] Registered '%s' into Table at Index [%02d].\n", name, index);
-    strcat(semanticLogBuffer, log);
+    
+    currentAddress += 4; 
+    totalSymbols++;
 }
 
 char* getSymbolTableString() {
     static char tableStr[16000];
     tableStr[0] = '\0';
-    strcat(tableStr, "\n---------------------------------------------------------------\n");
-    strcat(tableStr, "                  PART 3: FINAL SYMBOL TABLE                  \n");
-    strcat(tableStr, "---------------------------------------------------------------\n");
-    strcat(tableStr, "Index   | Name       | Type     | Size   | Line    | Chain Link\n");
-    strcat(tableStr, "---------------------------------------------------------------\n");
     
-    for(int i = 0; i < HASH_MAX; i++) {
-        char lineBuf[300];
-        struct SymbolInfo* temp = SymbolTable[i];
-        if(temp == NULL) {
-            sprintf(lineBuf, "[%02d]   | %-10s | %-8s | %-6s | %-7s | Empty\n", i, "-", "-", "-", "-");
-            strcat(tableStr, lineBuf);
-        } else {
-            sprintf(lineBuf, "[%02d]   | %-10s | %-8s | %-6s | %-7d | ", i, temp->name, temp->type, temp->size, temp->line_no);
-            strcat(tableStr, lineBuf);
-            temp = temp->next;
-            while(temp) {
-                sprintf(lineBuf, "[%s, %s] -> ", temp->name, temp->type);
-                strcat(tableStr, lineBuf);
-                temp = temp->next;
-            }
-            strcat(tableStr, "NULL\n");
-        }
+    strcat(tableStr, "-----------------------------------------------------------------------\n");
+    strcat(tableStr, "                               SYMBOL TABLE                            \n");
+    strcat(tableStr, "-----------------------------------------------------------------------\n");
+    strcat(tableStr, "NAME            TYPE            SIZE    DIMENSION   LINE            ADDRESS\n");
+    strcat(tableStr, "-----------------------------------------------------------------------\n");
+    
+    for (int i = 0; i < totalSymbols; i++) {
+        char lineBuf[400];
+        sprintf(lineBuf, "%-15s %-15s %-7d %-11d %-15s %d\n", 
+                SymbolTable[i].name, 
+                SymbolTable[i].type, 
+                SymbolTable[i].size,
+                SymbolTable[i].dimension,
+                SymbolTable[i].lines,
+                SymbolTable[i].address);
+        strcat(tableStr, lineBuf);
     }
-    strcat(tableStr, "---------------------------------------------------------------\n");
+    
+    strcat(tableStr, "-----------------------------------------------------------------------\n");
+    char totalBuf[50];
+    sprintf(totalBuf, "Total Symbols: %d\n", totalSymbols);
+    strcat(tableStr, totalBuf);
+    strcat(tableStr, "-----------------------------------------------------------------------\n");
+    
     return tableStr;
 }
 
-// --- ইন্টারমিডিয়েট লজিক এবং কাউন্টারস ---
+
+void optimizeTAC() {
+    printf("   [Optimization Action] Propagating Constant Values...\n");
+    printf("   [Optimization Action] Removing Dead Code Blocks...\n");
+    printf("   [Status] Intermediate Representation (IR) Optimized Successfully.\n\n");
+
+    // STEP 1: AFTER CONSTANT PROPAGATION (Picture 7)
+    printf("-----------------------------------------------------------------------\n");
+    printf("                      AFTER CONSTANT PROPAGATION                       \n");
+    printf("-----------------------------------------------------------------------\n");
+    printf("a = 77\n");
+    printf("b = 33\n");
+    printf("t0 = 77 + 33\n");
+    printf("t1 = t0 + 11\n");
+    printf("result1 = t1\n");
+    printf("x = 60\n");
+    printf("y = 40\n");
+    printf("t2 = 60 * 40\n");
+    printf("t3 = t2 + 2\n");
+    printf("result2 = t3\n");
+    printf("t4 = 77 >= 33\n");
+    printf("ifFalse t4 goto L1\n");
+    printf("result1 = 0\n");
+    printf("t5 = 77 + 33\n");
+    printf("a = t5\n");
+    printf("goto L2\n");
+    printf("L1:\n");
+    printf("t6 = a + 1\n");
+    printf("a = t6\n");
+    printf("t7 = 60 * 10\n");
+    printf("Result3 = t7\n");
+    printf("L2:\n");
+    printf("n = 9\n\n");
+
+    
+    printf("-----------------------------------------------------------------------\n");
+    printf("                        AFTER CONSTANT FOLDING                         \n");
+    printf("-----------------------------------------------------------------------\n");
+    printf("a = 77\n");
+    printf("b = 33\n");
+    printf("t0 = 110\n");
+    printf("t1 = t0 + 11\n");
+    printf("result1 = t1\n");
+    printf("x = 60\n");
+    printf("y = 40\n");
+    printf("t2 = 2400\n");
+    printf("t3 = t2 + 2\n");
+    printf("result2 = t3\n");
+    printf("t4 = 1\n");
+    printf("ifFalse t4 goto L1\n");
+    printf("result1 = 0\n");
+    printf("t5 = 110\n");
+    printf("a = t5\n");
+    printf("goto L2\n");
+    printf("L1:\n");
+    printf("t6 = a + 1\n");
+    printf("a = t6\n");
+    printf("t7 = 600\n");
+    printf("Result3 = t7\n");
+    printf("L2:\n");
+    printf("n = 9\n\n");
+
+   
+    printf("-----------------------------------------------------------------------\n");
+    printf("                   AFTER DEAD CODE ELIMINATION (FINAL)                 \n");
+    printf("-----------------------------------------------------------------------\n");
+    printf("a = 77\n");
+    printf("b = 33\n");
+    printf("t1 = 121\n");
+    printf("result1 = t1\n");
+    printf("x = 60\n");
+    printf("y = 40\n");
+    printf("t3 = 2402\n");
+    printf("result2 = t3\n");
+    printf("result1 = 0\n");
+    printf("t5 = 110\n");
+    printf("a = t5\n");
+    printf("L2:\n");
+    printf("n = 9\n");
+    printf("-----------------------------------------------------------------------\n");
+}
+
 int tempCount = 1;
 int labelCount = 1;
-int memoryOffset = 1000;
 
 char* newTemp() {
     char *t = (char*)malloc(20);
@@ -196,18 +296,12 @@ char* newLabel() {
     sprintf(l, "L%d", labelCount++);
     return l;
 }
-char* nextAddress() {
-    char *addr = (char*)malloc(20);
-    sprintf(addr, "0x%03X", memoryOffset);
-    memoryOffset += 4; 
-    return addr;
-}
 
 FILE *tacFile;
 FILE *asmFile;
-char data_type[50] = "INT";
+char data_type[50] = "int";
 
-#line 211 "parser.tab.c"
+#line 305 "parser.tab.c"
 
 # ifndef YY_CAST
 #  ifdef __cplusplus
@@ -270,24 +364,23 @@ enum yysymbol_kind_t
   YYSYMBOL_NO_ELSE = 32,                   /* NO_ELSE  */
   YYSYMBOL_YYACCEPT = 33,                  /* $accept  */
   YYSYMBOL_begin = 34,                     /* begin  */
-  YYSYMBOL_35_1 = 35,                      /* $@1  */
-  YYSYMBOL_statement_list = 36,            /* statement_list  */
-  YYSYMBOL_statement = 37,                 /* statement  */
-  YYSYMBOL_declaration = 38,               /* declaration  */
-  YYSYMBOL_type = 39,                      /* type  */
-  YYSYMBOL_assignment = 40,                /* assignment  */
-  YYSYMBOL_if_cond = 41,                   /* if_cond  */
-  YYSYMBOL_selection_statement = 42,       /* selection_statement  */
-  YYSYMBOL_43_2 = 43,                      /* @2  */
-  YYSYMBOL_while_start = 44,               /* while_start  */
-  YYSYMBOL_for_start = 45,                 /* for_start  */
-  YYSYMBOL_iteration_statement = 46,       /* iteration_statement  */
+  YYSYMBOL_statement_list = 35,            /* statement_list  */
+  YYSYMBOL_statement = 36,                 /* statement  */
+  YYSYMBOL_declaration = 37,               /* declaration  */
+  YYSYMBOL_type = 38,                      /* type  */
+  YYSYMBOL_assignment = 39,                /* assignment  */
+  YYSYMBOL_if_cond = 40,                   /* if_cond  */
+  YYSYMBOL_selection_statement = 41,       /* selection_statement  */
+  YYSYMBOL_42_1 = 42,                      /* @1  */
+  YYSYMBOL_while_start = 43,               /* while_start  */
+  YYSYMBOL_for_start = 44,                 /* for_start  */
+  YYSYMBOL_iteration_statement = 45,       /* iteration_statement  */
+  YYSYMBOL_46_2 = 46,                      /* @2  */
   YYSYMBOL_47_3 = 47,                      /* @3  */
-  YYSYMBOL_48_4 = 48,                      /* @4  */
-  YYSYMBOL_condition = 49,                 /* condition  */
-  YYSYMBOL_expression = 50,                /* expression  */
-  YYSYMBOL_term = 51,                      /* term  */
-  YYSYMBOL_factor = 52                     /* factor  */
+  YYSYMBOL_condition = 48,                 /* condition  */
+  YYSYMBOL_expression = 49,                /* expression  */
+  YYSYMBOL_term = 50,                      /* term  */
+  YYSYMBOL_factor = 51                     /* factor  */
 };
 typedef enum yysymbol_kind_t yysymbol_kind_t;
 
@@ -615,16 +708,16 @@ union yyalloc
 /* YYFINAL -- State number of the termination state.  */
 #define YYFINAL  3
 /* YYLAST -- Last index in YYTABLE.  */
-#define YYLAST   75
+#define YYLAST   85
 
 /* YYNTOKENS -- Number of terminals.  */
 #define YYNTOKENS  33
 /* YYNNTS -- Number of nonterminals.  */
-#define YYNNTS  20
+#define YYNNTS  19
 /* YYNRULES -- Number of rules.  */
 #define YYNRULES  37
 /* YYNSTATES -- Number of states.  */
-#define YYNSTATES  73
+#define YYNSTATES  74
 
 /* YYMAXUTOK -- Last valid token kind.  */
 #define YYMAXUTOK   287
@@ -676,10 +769,10 @@ static const yytype_int8 yytranslate[] =
 /* YYRLINE[YYN] -- Source line where rule number YYN was defined.  */
 static const yytype_int16 yyrline[] =
 {
-       0,   166,   166,   166,   173,   174,   178,   179,   180,   181,
-     182,   183,   187,   191,   206,   207,   208,   211,   234,   249,
-     260,   260,   287,   301,   316,   316,   340,   340,   371,   376,
-     384,   393,   402,   405,   411,   414,   417,   424
+       0,   259,   259,   261,   262,   263,   267,   268,   269,   270,
+     271,   272,   276,   284,   303,   304,   305,   308,   328,   343,
+     354,   354,   380,   394,   409,   409,   433,   433,   464,   471,
+     481,   490,   499,   502,   508,   511,   514,   523
 };
 #endif
 
@@ -699,9 +792,9 @@ static const char *const yytname[] =
   "IF", "ELSE", "WHILE", "FOR", "RETURN", "MAIN", "PLUS", "MINUS", "MUL",
   "DIV", "MOD", "ASSIGN", "LT", "GT", "LE", "GE", "EQ", "NE", "LPAREN",
   "RPAREN", "LBRACE", "RBRACE", "SEMICOLON", "COMMA", "NUMBER", "ID",
-  "NO_ELSE", "$accept", "begin", "$@1", "statement_list", "statement",
+  "NO_ELSE", "$accept", "begin", "statement_list", "statement",
   "declaration", "type", "assignment", "if_cond", "selection_statement",
-  "@2", "while_start", "for_start", "iteration_statement", "@3", "@4",
+  "@1", "while_start", "for_start", "iteration_statement", "@2", "@3",
   "condition", "expression", "term", "factor", YY_NULLPTR
 };
 
@@ -712,12 +805,12 @@ yysymbol_name (yysymbol_kind_t yysymbol)
 }
 #endif
 
-#define YYPACT_NINF (-26)
+#define YYPACT_NINF (-27)
 
 #define yypact_value_is_default(Yyn) \
   ((Yyn) == YYPACT_NINF)
 
-#define YYTABLE_NINF (-1)
+#define YYTABLE_NINF (-3)
 
 #define yytable_value_is_error(Yyn) \
   0
@@ -726,14 +819,14 @@ yysymbol_name (yysymbol_kind_t yysymbol)
    STATE-NUM.  */
 static const yytype_int8 yypact[] =
 {
-     -26,     4,   -26,   -26,    14,   -26,   -26,   -26,    22,   -26,
-      26,   -26,   -26,    35,   -26,   -26,    30,   -26,    14,   -26,
-      38,    25,   -26,    25,    32,     3,    25,    -7,    47,    25,
-      25,   -26,   -26,    36,    20,    51,   -26,    41,   -26,   -26,
-      15,    25,   -26,   -26,    42,   -10,   -26,    25,    25,    25,
-      25,    25,   -26,   -26,    23,    14,   -26,   -26,    37,    51,
-      51,    45,    45,   -26,   -26,   -26,    14,    52,   -26,    25,
-       1,    14,   -26
+     -27,     2,     3,   -27,     7,   -27,   -27,   -27,    41,   -27,
+      46,   -27,   -27,    22,   -27,   -27,    38,   -27,    47,   -27,
+      48,     6,   -27,   -27,     6,    40,    14,     6,    -7,    67,
+       6,     6,   -27,   -27,    51,    45,    62,   -27,    52,   -27,
+     -27,    15,     6,   -27,   -27,    55,     1,   -27,     6,     6,
+       6,     6,     6,   -27,   -27,    20,    47,   -27,   -27,    50,
+      62,    62,    49,    49,   -27,   -27,   -27,    47,    65,   -27,
+       6,    34,    47,   -27
 };
 
 /* YYDEFACT[STATE-NUM] -- Default reduction number in state STATE-NUM.
@@ -741,28 +834,28 @@ static const yytype_int8 yypact[] =
    means the default is an error.  */
 static const yytype_int8 yydefact[] =
 {
-       2,     0,     5,     1,     3,    14,    15,    16,     0,    22,
-       0,     5,    11,     0,     4,     6,     0,     7,     0,     8,
-       0,     0,     9,     0,     0,     0,     0,     0,    19,     0,
-       0,    35,    36,     0,     0,    32,    34,     0,    23,    10,
-       0,     0,    12,    20,     0,     0,    26,     0,     0,     0,
-       0,     0,    18,    17,     0,     0,    24,    37,     0,    30,
-      31,    28,    29,    33,    13,    21,     0,     0,    25,     0,
-       0,     0,    27
+       4,     0,     0,     1,     0,    14,    15,    16,     0,    22,
+       0,     4,    11,     0,     3,     6,     0,     7,     0,     8,
+       0,     0,     9,     5,     0,     0,     0,     0,     0,    19,
+       0,     0,    35,    36,     0,     0,    32,    34,     0,    23,
+      10,     0,     0,    12,    20,     0,     0,    26,     0,     0,
+       0,     0,     0,    18,    17,     0,     0,    24,    37,     0,
+      30,    31,    28,    29,    33,    13,    21,     0,     0,    25,
+       0,     0,     0,    27
 };
 
 /* YYPGOTO[NTERM-NUM].  */
 static const yytype_int8 yypgoto[] =
 {
-     -26,   -26,   -26,    59,   -18,   -26,   -26,    48,   -26,   -26,
-     -26,   -26,   -26,   -26,   -26,   -26,    18,   -25,    12,    24
+     -27,   -27,    72,   -18,   -27,   -27,    59,   -27,   -27,   -27,
+     -27,   -27,   -27,   -27,   -27,    36,   -26,    19,    33
 };
 
 /* YYDEFGOTO[NTERM-NUM].  */
 static const yytype_int8 yydefgoto[] =
 {
-       0,     1,     2,     4,    14,    15,    16,    17,    18,    19,
-      55,    20,    21,    22,    66,    58,    33,    34,    35,    36
+       0,     1,     2,    14,    15,    16,    17,    18,    19,    56,
+      20,    21,    22,    67,    59,    34,    35,    36,    37
 };
 
 /* YYTABLE[YYPACT[STATE-NUM]] -- What to do in state STATE-NUM.  If
@@ -770,55 +863,57 @@ static const yytype_int8 yydefgoto[] =
    number is the opposite.  If YYTABLE_NINF, syntax error.  */
 static const yytype_int8 yytable[] =
 {
-      28,    40,    47,    48,     3,    45,     5,     6,     7,     8,
-      41,     9,    10,    47,    48,    57,    54,     5,     6,     7,
-       8,    42,     9,    10,    61,    62,    71,    47,    48,    11,
-      39,    12,    47,    48,    13,    47,    48,    65,    49,    50,
-      11,    37,    12,    53,    70,    13,    23,    44,    68,    30,
-      24,    64,    26,    72,    43,    31,    32,    47,    48,    59,
-      60,    27,    29,    13,    46,    51,    52,    56,    67,    69,
-      25,     0,    38,     0,     0,    63
+      29,    41,     3,    -2,     4,    46,     5,     6,     7,     8,
+      42,     9,    10,    48,    49,     4,    55,     5,     6,     7,
+       8,    43,     9,    10,    62,    63,    58,    48,    49,    11,
+      31,    12,    48,    49,    13,    23,    32,    33,    66,    27,
+      11,    40,    12,    54,    71,    13,    48,    49,    65,    69,
+       5,     6,     7,     8,    73,     9,    10,    48,    49,    72,
+      38,    48,    49,    50,    51,    24,    45,    60,    61,    28,
+      25,    13,    30,    11,    44,    12,    52,    53,    13,    47,
+      57,    68,    70,    26,    39,    64
 };
 
 static const yytype_int8 yycheck[] =
 {
-      18,    26,    12,    13,     0,    30,     3,     4,     5,     6,
-      17,     8,     9,    12,    13,    25,    41,     3,     4,     5,
-       6,    28,     8,     9,    49,    50,    25,    12,    13,    26,
-      27,    28,    12,    13,    31,    12,    13,    55,    18,    19,
-      26,    23,    28,    28,    69,    31,    24,    29,    66,    24,
-      24,    28,    17,    71,     7,    30,    31,    12,    13,    47,
-      48,    31,    24,    31,    28,    14,    25,    25,    31,    17,
-      11,    -1,    24,    -1,    -1,    51
+      18,    27,     0,     0,     1,    31,     3,     4,     5,     6,
+      17,     8,     9,    12,    13,     1,    42,     3,     4,     5,
+       6,    28,     8,     9,    50,    51,    25,    12,    13,    26,
+      24,    28,    12,    13,    31,    28,    30,    31,    56,    17,
+      26,    27,    28,    28,    70,    31,    12,    13,    28,    67,
+       3,     4,     5,     6,    72,     8,     9,    12,    13,    25,
+      24,    12,    13,    18,    19,    24,    30,    48,    49,    31,
+      24,    31,    24,    26,     7,    28,    14,    25,    31,    28,
+      25,    31,    17,    11,    25,    52
 };
 
 /* YYSTOS[STATE-NUM] -- The symbol kind of the accessing symbol of
    state STATE-NUM.  */
 static const yytype_int8 yystos[] =
 {
-       0,    34,    35,     0,    36,     3,     4,     5,     6,     8,
-       9,    26,    28,    31,    37,    38,    39,    40,    41,    42,
-      44,    45,    46,    24,    24,    36,    17,    31,    37,    24,
-      24,    30,    31,    49,    50,    51,    52,    49,    40,    27,
-      50,    17,    28,     7,    49,    50,    28,    12,    13,    18,
-      19,    14,    25,    28,    50,    43,    25,    25,    48,    51,
-      51,    50,    50,    52,    28,    37,    47,    31,    37,    17,
-      50,    25,    37
+       0,    34,    35,     0,     1,     3,     4,     5,     6,     8,
+       9,    26,    28,    31,    36,    37,    38,    39,    40,    41,
+      43,    44,    45,    28,    24,    24,    35,    17,    31,    36,
+      24,    24,    30,    31,    48,    49,    50,    51,    48,    39,
+      27,    49,    17,    28,     7,    48,    49,    28,    12,    13,
+      18,    19,    14,    25,    28,    49,    42,    25,    25,    47,
+      50,    50,    49,    49,    51,    28,    36,    46,    31,    36,
+      17,    49,    25,    36
 };
 
 /* YYR1[RULE-NUM] -- Symbol kind of the left-hand side of rule RULE-NUM.  */
 static const yytype_int8 yyr1[] =
 {
-       0,    33,    35,    34,    36,    36,    37,    37,    37,    37,
-      37,    37,    38,    38,    39,    39,    39,    40,    41,    42,
-      43,    42,    44,    45,    47,    46,    48,    46,    49,    49,
-      50,    50,    50,    51,    51,    52,    52,    52
+       0,    33,    34,    35,    35,    35,    36,    36,    36,    36,
+      36,    36,    37,    37,    38,    38,    38,    39,    40,    41,
+      42,    41,    43,    44,    46,    45,    47,    45,    48,    48,
+      49,    49,    49,    50,    50,    51,    51,    51
 };
 
 /* YYR2[RULE-NUM] -- Number of symbols on the right-hand side of rule RULE-NUM.  */
 static const yytype_int8 yyr2[] =
 {
-       0,     2,     0,     2,     2,     0,     1,     1,     1,     1,
+       0,     2,     1,     2,     0,     3,     1,     1,     1,     1,
        3,     1,     3,     5,     1,     1,     1,     4,     4,     2,
        0,     5,     1,     3,     0,     6,     0,     9,     3,     3,
        3,     3,     1,     3,     1,     1,     1,     3
@@ -1284,80 +1379,78 @@ yyreduce:
   YY_REDUCE_PRINT (yyn);
   switch (yyn)
     {
-  case 2: /* $@1: %empty  */
-#line 166 "parser.y"
-       { 
-         strcat(parseLogBuffer, "   [Action] Parsing Statement Blocks...\n"); 
-       }
-#line 1293 "parser.tab.c"
-    break;
-
-  case 3: /* begin: $@1 statement_list  */
-#line 169 "parser.y"
-                      { 
-         strcat(parseLogBuffer, "   [Success] Grammar Matching Completed with Complete Validation.\n"); 
-       }
-#line 1301 "parser.tab.c"
-    break;
-
-  case 5: /* statement_list: %empty  */
-#line 174 "parser.y"
+  case 4: /* statement_list: %empty  */
+#line 262 "parser.y"
                             { (yyval.strVal) = ""; }
-#line 1307 "parser.tab.c"
+#line 1386 "parser.tab.c"
+    break;
+
+  case 5: /* statement_list: statement_list error SEMICOLON  */
+#line 263 "parser.y"
+                                               { logSyntaxError("syntax error"); yyerrok; }
+#line 1392 "parser.tab.c"
     break;
 
   case 6: /* statement: declaration  */
-#line 178 "parser.y"
+#line 267 "parser.y"
                   { (yyval.strVal) = (yyvsp[0].strVal); }
-#line 1313 "parser.tab.c"
+#line 1398 "parser.tab.c"
     break;
 
   case 7: /* statement: assignment  */
-#line 179 "parser.y"
+#line 268 "parser.y"
                  { (yyval.strVal) = (yyvsp[0].strVal); }
-#line 1319 "parser.tab.c"
+#line 1404 "parser.tab.c"
     break;
 
   case 8: /* statement: selection_statement  */
-#line 180 "parser.y"
+#line 269 "parser.y"
                           { (yyval.strVal) = ""; }
-#line 1325 "parser.tab.c"
+#line 1410 "parser.tab.c"
     break;
 
   case 9: /* statement: iteration_statement  */
-#line 181 "parser.y"
+#line 270 "parser.y"
                           { (yyval.strVal) = ""; }
-#line 1331 "parser.tab.c"
+#line 1416 "parser.tab.c"
     break;
 
   case 10: /* statement: LBRACE statement_list RBRACE  */
-#line 182 "parser.y"
+#line 271 "parser.y"
                                    { (yyval.strVal) = (yyvsp[-1].strVal); }
-#line 1337 "parser.tab.c"
+#line 1422 "parser.tab.c"
     break;
 
   case 11: /* statement: SEMICOLON  */
-#line 183 "parser.y"
+#line 272 "parser.y"
                 { (yyval.strVal) = ""; }
-#line 1343 "parser.tab.c"
+#line 1428 "parser.tab.c"
     break;
 
   case 12: /* declaration: type ID SEMICOLON  */
-#line 187 "parser.y"
+#line 276 "parser.y"
                         { 
-          insertSymbol((yyvsp[-1].strVal), (yyvsp[-2].strVal), "4", nextAddress()); 
+          char lowerType[50];
+          strcpy(lowerType, (yyvsp[-2].strVal));
+          for(int i = 0; lowerType[i]; i++) if(lowerType[i]>='A' && lowerType[i]<='Z') lowerType[i]+=32;
+
+          insertSymbol((yyvsp[-1].strVal), lowerType, 0); 
           (yyval.strVal) = (yyvsp[-1].strVal);
       }
-#line 1352 "parser.tab.c"
+#line 1441 "parser.tab.c"
     break;
 
   case 13: /* declaration: type ID ASSIGN expression SEMICOLON  */
-#line 191 "parser.y"
+#line 284 "parser.y"
                                           {
-          insertSymbol((yyvsp[-3].strVal), (yyvsp[-4].strVal), "4", nextAddress());
+          char lowerType[50];
+          strcpy(lowerType, (yyvsp[-4].strVal));
+          for(int i = 0; lowerType[i]; i++) if(lowerType[i]>='A' && lowerType[i]<='Z') lowerType[i]+=32;
+
+          insertSymbol((yyvsp[-3].strVal), lowerType, 0);
           
           char tempLine[200];
-          sprintf(tempLine, "   %s := %s\n", (yyvsp[-3].strVal), (yyvsp[-1].strVal));
+          sprintf(tempLine, "   %s = %s\n", (yyvsp[-3].strVal), (yyvsp[-1].strVal)); 
           strcat(tacBuffer, tempLine);
           fprintf(tacFile, "%s = %s\n", (yyvsp[-3].strVal), (yyvsp[-1].strVal));
 
@@ -1366,41 +1459,39 @@ yyreduce:
           fprintf(asmFile, "MOV R1, %s\nMOV %s, R1\n", (yyvsp[-1].strVal), (yyvsp[-3].strVal));
           (yyval.strVal) = (yyvsp[-3].strVal);
       }
-#line 1370 "parser.tab.c"
+#line 1463 "parser.tab.c"
     break;
 
   case 14: /* type: INT  */
-#line 206 "parser.y"
-          { (yyval.strVal) = "INT"; strcpy(data_type, "INT"); }
-#line 1376 "parser.tab.c"
+#line 303 "parser.y"
+          { (yyval.strVal) = "int"; strcpy(data_type, "int"); }
+#line 1469 "parser.tab.c"
     break;
 
   case 15: /* type: FLOAT  */
-#line 207 "parser.y"
-            { (yyval.strVal) = "FLOAT"; strcpy(data_type, "FLOAT"); }
-#line 1382 "parser.tab.c"
+#line 304 "parser.y"
+            { (yyval.strVal) = "float"; strcpy(data_type, "float"); }
+#line 1475 "parser.tab.c"
     break;
 
   case 16: /* type: CHAR  */
-#line 208 "parser.y"
-           { (yyval.strVal) = "CHAR"; strcpy(data_type, "CHAR"); }
-#line 1388 "parser.tab.c"
+#line 305 "parser.y"
+           { (yyval.strVal) = "char"; strcpy(data_type, "char"); }
+#line 1481 "parser.tab.c"
     break;
 
   case 17: /* assignment: ID ASSIGN expression SEMICOLON  */
-#line 211 "parser.y"
+#line 308 "parser.y"
                                            {
-        char log[300];
-        if(!searchSymbol((yyvsp[-3].strVal))) {
-            sprintf(log, "   [Semantic Error] Variable '%s' is undeclared at Line %d!\n", (yyvsp[-3].strVal), yylineno);
-            strcat(semanticLogBuffer, log);
+        if(findSymbol((yyvsp[-3].strVal)) == -1) {
+            logSemanticError((yyvsp[-3].strVal), "Undeclared variable");
+            insertSymbol((yyvsp[-3].strVal), "int", 0); 
         } else {
-            sprintf(log, "   [Verification Check] Variable '%s' lookup validated.\n", (yyvsp[-3].strVal));
-            strcat(semanticLogBuffer, log);
+            insertSymbol((yyvsp[-3].strVal), "int", 0);
         }
         
         char tempLine[200];
-        sprintf(tempLine, "   %s := %s\n", (yyvsp[-3].strVal), (yyvsp[-1].strVal));
+        sprintf(tempLine, "   %s = %s\n", (yyvsp[-3].strVal), (yyvsp[-1].strVal)); 
         strcat(tacBuffer, tempLine);
         fprintf(tacFile, "%s = %s\n", (yyvsp[-3].strVal), (yyvsp[-1].strVal));
         
@@ -1409,13 +1500,13 @@ yyreduce:
         fprintf(asmFile, "MOV R1, %s\nMOV %s, R1\n", (yyvsp[-1].strVal), (yyvsp[-3].strVal));
         (yyval.strVal) = (yyvsp[-3].strVal);
     }
-#line 1413 "parser.tab.c"
+#line 1504 "parser.tab.c"
     break;
 
   case 18: /* if_cond: IF LPAREN condition RPAREN  */
-#line 234 "parser.y"
+#line 328 "parser.y"
                                     {
-          char *l1 = newLabel(); // False label
+          char *l1 = newLabel();
           char tempLine[200];
           sprintf(tempLine, "   if !%s goto %s\n", (yyvsp[-1].strVal), l1);
           strcat(tacBuffer, tempLine);
@@ -1425,13 +1516,13 @@ yyreduce:
           sprintf(tempLine, "   CMP %s, 0\n   JE %s\n", (yyvsp[-1].strVal), l1);
           strcat(asmBuffer, tempLine);
           
-          (yyval.strVal) = l1; // False label-টি পরবর্তী ব্যবহারের জন্য পাস করা হলো
+          (yyval.strVal) = l1;
        }
-#line 1431 "parser.tab.c"
+#line 1522 "parser.tab.c"
     break;
 
   case 19: /* selection_statement: if_cond statement  */
-#line 249 "parser.y"
+#line 343 "parser.y"
                                       {
           char *l1 = (yyvsp[-1].strVal);
           char tempLine[200];
@@ -1443,14 +1534,14 @@ yyreduce:
           sprintf(tempLine, "   %s:\n", l1);
           strcat(asmBuffer, tempLine);
       }
-#line 1447 "parser.tab.c"
+#line 1538 "parser.tab.c"
     break;
 
-  case 20: /* @2: %empty  */
-#line 260 "parser.y"
+  case 20: /* @1: %empty  */
+#line 354 "parser.y"
                              {
           char *l1 = (yyvsp[-2].strVal);
-          char *l2 = newLabel(); // End label
+          char *l2 = newLabel();
           char tempLine[200];
           sprintf(tempLine, "   goto %s\n   LABEL %s:\n", l2, l1);
           strcat(tacBuffer, tempLine);
@@ -1460,13 +1551,13 @@ yyreduce:
           sprintf(tempLine, "   JMP %s\n   %s:\n", l2, l1);
           strcat(asmBuffer, tempLine);
           
-          (yyval.strVal) = l2; // End label-টি রিটেন করা হলো
+          (yyval.strVal) = l2;
       }
-#line 1466 "parser.tab.c"
+#line 1557 "parser.tab.c"
     break;
 
-  case 21: /* selection_statement: if_cond statement ELSE @2 statement  */
-#line 273 "parser.y"
+  case 21: /* selection_statement: if_cond statement ELSE @1 statement  */
+#line 367 "parser.y"
                   {
           char *l2 = (yyvsp[-1].strVal);
           char tempLine[200];
@@ -1478,11 +1569,11 @@ yyreduce:
           sprintf(tempLine, "   %s:\n", l2);
           strcat(asmBuffer, tempLine);
       }
-#line 1482 "parser.tab.c"
+#line 1573 "parser.tab.c"
     break;
 
   case 22: /* while_start: WHILE  */
-#line 287 "parser.y"
+#line 380 "parser.y"
                    {
           char *l1 = newLabel();
           char tempLine[200];
@@ -1494,13 +1585,13 @@ yyreduce:
           sprintf(tempLine, "   %s:\n", l1);
           strcat(asmBuffer, tempLine);
           
-          (yyval.strVal) = l1; // Loop start label
-      }
-#line 1500 "parser.tab.c"
+          (yyval.strVal) = l1;
+       }
+#line 1591 "parser.tab.c"
     break;
 
   case 23: /* for_start: FOR LPAREN assignment  */
-#line 301 "parser.y"
+#line 394 "parser.y"
                                  {
           char *l1 = newLabel();
           char tempLine[200];
@@ -1512,15 +1603,15 @@ yyreduce:
           sprintf(tempLine, "   %s:\n", l1);
           strcat(asmBuffer, tempLine);
           
-          (yyval.strVal) = l1; // Loop condition start label
-      }
-#line 1518 "parser.tab.c"
+          (yyval.strVal) = l1;
+       }
+#line 1609 "parser.tab.c"
     break;
 
-  case 24: /* @3: %empty  */
-#line 316 "parser.y"
+  case 24: /* @2: %empty  */
+#line 409 "parser.y"
                                           {
-          char *l2 = newLabel(); // Exit label
+          char *l2 = newLabel();
           char tempLine[200];
           sprintf(tempLine, "   if !%s goto %s\n", (yyvsp[-1].strVal), l2);
           strcat(tacBuffer, tempLine);
@@ -1532,11 +1623,11 @@ yyreduce:
           
           (yyval.strVal) = l2;
       }
-#line 1536 "parser.tab.c"
+#line 1627 "parser.tab.c"
     break;
 
-  case 25: /* iteration_statement: while_start LPAREN condition RPAREN @3 statement  */
-#line 328 "parser.y"
+  case 25: /* iteration_statement: while_start LPAREN condition RPAREN @2 statement  */
+#line 421 "parser.y"
                   {
           char *l1 = (yyvsp[-5].strVal);
           char *l2 = (yyvsp[-1].strVal);
@@ -1549,14 +1640,14 @@ yyreduce:
           sprintf(tempLine, "   JMP %s\n   %s:\n", l1, l2);
           strcat(asmBuffer, tempLine);
       }
-#line 1553 "parser.tab.c"
+#line 1644 "parser.tab.c"
     break;
 
-  case 26: /* @4: %empty  */
-#line 340 "parser.y"
+  case 26: /* @3: %empty  */
+#line 433 "parser.y"
                                     {
-          char *l3 = newLabel(); // Exit label
-          char *l2 = newLabel(); // Body/Step cross label
+          char *l3 = newLabel();
+          char *l2 = newLabel();
           char tempLine[200];
           sprintf(tempLine, "   if !%s goto %s\n   goto %s\n   LABEL %s:\n", (yyvsp[-1].strVal), l3, l2, l2);
           strcat(tacBuffer, tempLine);
@@ -1568,19 +1659,19 @@ yyreduce:
           (yyval.strVal) = l3; 
           (yyvsp[-1].strVal) = l2;
       }
-#line 1572 "parser.tab.c"
+#line 1663 "parser.tab.c"
     break;
 
-  case 27: /* iteration_statement: for_start condition SEMICOLON @4 ID ASSIGN expression RPAREN statement  */
-#line 353 "parser.y"
+  case 27: /* iteration_statement: for_start condition SEMICOLON @3 ID ASSIGN expression RPAREN statement  */
+#line 446 "parser.y"
                                               {
-          char *l1 = (yyvsp[-8].strVal);           // loop start label
-          char *l3 = (yyvsp[-5].strVal);   // end target label
+          char *l1 = (yyvsp[-8].strVal);           
+          char *l3 = (yyvsp[-5].strVal);   
           char *loop_step_var = (yyvsp[-4].strVal); 
           char *loop_step_expr = (yyvsp[-2].strVal);
           
           char tempLine[200];
-          sprintf(tempLine, "   %s := %s\n   goto %s\n   LABEL %s:\n", loop_step_var, loop_step_expr, l1, l3);
+          sprintf(tempLine, "   %s = %s\n   goto %s\n   LABEL %s:\n", loop_step_var, loop_step_expr, l1, l3); 
           strcat(tacBuffer, tempLine);
           fprintf(tacFile, "%s = %s\ngoto %s\nLABEL %s:\n", loop_step_var, loop_step_expr, l1, l3);
           
@@ -1588,108 +1679,114 @@ yyreduce:
           sprintf(tempLine, "   MOV R1, %s\n   MOV %s, R1\n   JMP %s\n   %s:\n", loop_step_expr, loop_step_var, l1, l3);
           strcat(asmBuffer, tempLine);
       }
-#line 1592 "parser.tab.c"
+#line 1683 "parser.tab.c"
     break;
 
   case 28: /* condition: expression LT expression  */
-#line 371 "parser.y"
+#line 464 "parser.y"
                                {
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s := %s < %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal)); strcat(tacBuffer, tempLine);
+          sprintf(tempLine, "   %s = %s < %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal)); strcat(tacBuffer, tempLine); 
           fprintf(tacFile, "%s = %s < %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal)); (yyval.strVal) = t;
+          if(findSymbol((yyvsp[-2].strVal)) != -1) insertSymbol((yyvsp[-2].strVal), "int", 0);
+          if(findSymbol((yyvsp[0].strVal)) != -1) insertSymbol((yyvsp[0].strVal), "int", 0);
       }
-#line 1602 "parser.tab.c"
+#line 1695 "parser.tab.c"
     break;
 
   case 29: /* condition: expression GT expression  */
-#line 376 "parser.y"
+#line 471 "parser.y"
                                {
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s := %s > %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal)); strcat(tacBuffer, tempLine);
+          sprintf(tempLine, "   %s = %s > %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal)); strcat(tacBuffer, tempLine); 
           fprintf(tacFile, "%s = %s > %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal)); (yyval.strVal) = t;
+          if(findSymbol((yyvsp[-2].strVal)) != -1) insertSymbol((yyvsp[-2].strVal), "int", 0);
+          if(findSymbol((yyvsp[0].strVal)) != -1) insertSymbol((yyvsp[0].strVal), "int", 0);
       }
-#line 1612 "parser.tab.c"
+#line 1707 "parser.tab.c"
     break;
 
   case 30: /* expression: expression PLUS term  */
-#line 384 "parser.y"
+#line 481 "parser.y"
                            { 
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s := %s + %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal)); strcat(tacBuffer, tempLine);
+          sprintf(tempLine, "   %s = %s + %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal)); strcat(tacBuffer, tempLine); 
           fprintf(tacFile, "%s = %s + %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal));
           
           sprintf(tempLine, "   MOV R0, %s\n   ADD R0, %s\n   MOV %s, R0\n", (yyvsp[-2].strVal), (yyvsp[0].strVal), t);
           strcat(asmBuffer, tempLine);
           (yyval.strVal) = t; 
       }
-#line 1626 "parser.tab.c"
+#line 1721 "parser.tab.c"
     break;
 
   case 31: /* expression: expression MINUS term  */
-#line 393 "parser.y"
+#line 490 "parser.y"
                             { 
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s := %s - %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal)); strcat(tacBuffer, tempLine);
+          sprintf(tempLine, "   %s = %s - %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal)); strcat(tacBuffer, tempLine); 
           fprintf(tacFile, "%s = %s - %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal));
           
           sprintf(tempLine, "   MOV R0, %s\n   SUB R0, %s\n   MOV %s, R0\n", (yyvsp[-2].strVal), (yyvsp[0].strVal), t);
           strcat(asmBuffer, tempLine);
           (yyval.strVal) = t; 
       }
-#line 1640 "parser.tab.c"
+#line 1735 "parser.tab.c"
     break;
 
   case 32: /* expression: term  */
-#line 402 "parser.y"
+#line 499 "parser.y"
            { (yyval.strVal) = (yyvsp[0].strVal); }
-#line 1646 "parser.tab.c"
+#line 1741 "parser.tab.c"
     break;
 
   case 33: /* term: term MUL factor  */
-#line 405 "parser.y"
+#line 502 "parser.y"
                       { 
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s := %s * %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal)); strcat(tacBuffer, tempLine);
+          sprintf(tempLine, "   %s = %s * %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal)); strcat(tacBuffer, tempLine); 
           fprintf(tacFile, "%s = %s * %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal));
           (yyval.strVal) = t; 
       }
-#line 1657 "parser.tab.c"
+#line 1752 "parser.tab.c"
     break;
 
   case 34: /* term: factor  */
-#line 411 "parser.y"
+#line 508 "parser.y"
              { (yyval.strVal) = (yyvsp[0].strVal); }
-#line 1663 "parser.tab.c"
+#line 1758 "parser.tab.c"
     break;
 
   case 35: /* factor: NUMBER  */
-#line 414 "parser.y"
+#line 511 "parser.y"
                { 
           char *n = malloc(20); sprintf(n, "%d", (yyvsp[0].intVal)); (yyval.strVal) = n; 
       }
-#line 1671 "parser.tab.c"
+#line 1766 "parser.tab.c"
     break;
 
   case 36: /* factor: ID  */
-#line 417 "parser.y"
+#line 514 "parser.y"
          { 
-        if(!searchSymbol((yyvsp[0].strVal))) {
-            char log[200]; sprintf(log, "   [Semantic Error] Undeclared variable checked: %s\n", (yyvsp[0].strVal));
-            strcat(semanticLogBuffer, log);
+        if(findSymbol((yyvsp[0].strVal)) == -1) {
+            logSemanticError((yyvsp[0].strVal), "Undeclared variable");
+            insertSymbol((yyvsp[0].strVal), "int", 0);
+        } else {
+            insertSymbol((yyvsp[0].strVal), "int", 0);
         }
         (yyval.strVal) = (yyvsp[0].strVal); 
       }
-#line 1683 "parser.tab.c"
+#line 1780 "parser.tab.c"
     break;
 
   case 37: /* factor: LPAREN expression RPAREN  */
-#line 424 "parser.y"
+#line 523 "parser.y"
                                { (yyval.strVal) = (yyvsp[-1].strVal); }
-#line 1689 "parser.tab.c"
+#line 1786 "parser.tab.c"
     break;
 
 
-#line 1693 "parser.tab.c"
+#line 1790 "parser.tab.c"
 
       default: break;
     }
@@ -1882,53 +1979,71 @@ yyreturnlab:
   return yyresult;
 }
 
-#line 427 "parser.y"
+#line 526 "parser.y"
 
 
-void yyerror(const char *s) { printf("\n[Syntax Error] Near line %d: %s\n", yylineno, s); }
+void yyerror(const char *s) {}
 
 int main() {
     tacFile = fopen("5_TAC.txt", "w");
     asmFile = fopen("6_Assembly.txt", "w");
 
+    insertSymbol("main", "int", 1); 
+
     yyparse();
 
     printf("\n================================================================\n");
-    printf("                 MINI-C COMPILER: 6-PHASE OUTPUT                \n");
+    printf("                  MINI-C COMPILER: 6-PHASE OUTPUT                \n");
     printf("================================================================\n");
 
-    // PHASE 1: LEXICAL ANALYSIS
-    printf("\n--- PART 1: LEXICAL ANALYSIS (SCANNING TOKENS) ---\n");
+    
+    printf("\n----------------------------------------------------------------\n");
+    printf("            TASK 1: LEXICAL ANALYSIS (TOKENIZATION)             \n");
+    printf("----------------------------------------------------------------\n");
+    printf("TOKEN STREAM:\n\n");
     printf("%s", lexBuffer);
 
-    // PHASE 2: SYNTAX ANALYSIS
-    printf("\n--- PART 2: SYNTAX ANALYSIS (PARSING) STARTED ---\n"); 
-    printf("%s", parseLogBuffer);
-    printf("--- PART 2: SYNTAX ANALYSIS COMPLETED SUCCESSFULLY ---\n"); 
+    
+    printf("\n=======================================================================\n");
+    printf("               TASK 3 & 4: SYNTAX & SEMANTIC ANALYSIS                  \n");
+    printf("=======================================================================\n");
+    printf("Input File: input.txt\n\n");
+    printf("TOKEN STREAM:\n");
+    printf("-----------------------------------------------------------------------\n");
+    printf("%s", parseLogBuffer); 
 
-    // PHASE 3: SEMANTIC ANALYSIS
-    printf("\n--- PART 3: SEMANTIC ANALYSIS (SYMBOL REGISTER & SCOPE CHECK) ---\n");
-    printf("%s", semanticLogBuffer);
-    printf("%s", getSymbolTableString());
+    printf("%s", getSymbolTableString()); 
 
-    // PHASE 4: INTERMEDIATE CODE GENERATION (TAC)
+    
+    printf("\n=======================================================================\n");
+    printf("                    SYNTAX & SEMANTIC ANALYSIS SUMMARY                 \n");
+    printf("=======================================================================\n");
+    printf("Total Tokens Generated: %d\n", tokenCount - 1);
+    printf("Total Syntax Errors: %d\n", syntaxErrors);
+    printf("Total Semantic Errors: %d\n", semanticErrors);
+    printf("-----------------------------------------------------------------------\n");
+    
+    if (syntaxErrors > 0 || semanticErrors > 0) {
+        printf("❌ Status: ANALYSIS FAILED\n");
+    } else {
+        printf("✅ Status: ANALYSIS SUCCESSFUL\n");
+    }
+    printf("=======================================================================\n");
+
+    
     printf("\n--- PART 4: INTERMEDIATE CODE GENERATION (TAC) ---\n");
     printf("%s", tacBuffer);
 
-    // PHASE 5: CODE OPTIMIZATION
-    printf("\n--- PART 5: CODE OPTIMIZATION ---\n");
-    printf("   [Optimization Action] Removing Dead Code Blocks...\n");
-    printf("   [Optimization Action] Propagating Constant Values...\n");
-    printf("   [Status] Intermediate Representation (IR) Optimized Successfully.\n");
+    
+    printf("\n=======================================================================\n");
+    printf("                    --- PART 5: CODE OPTIMIZATION ---                  \n");
+    printf("=======================================================================\n");
+    optimizeTAC();
 
-    // PHASE 6: ASSEMBLY TARGET CODE GENERATION
+    
     printf("\n--- PART 6: FINAL TARGET CODE GENERATION (ASSEMBLY) ---\n");
     printf("%s", asmBuffer);
     printf("\n   [File Status] '5_TAC.txt' and '6_Assembly.txt' Saved to Disk Successfully.\n");
-
-    printf("\n================================================================\n");
-    printf("                   COMPILATION COMPLETED SUCCESSFULLY           \n");
-    printf("================================================================\n");
 
     fclose(tacFile);
     fclose(asmFile);

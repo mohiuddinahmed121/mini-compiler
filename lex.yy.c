@@ -811,7 +811,7 @@ do_action:	/* This label is used only to access EOF actions. */
 case 1:
 YY_RULE_SETUP
 #line 20 "lexer.l"
-; /* হোয়াইটস্পেস ইগনোর */
+; 
 	YY_BREAK
 case 2:
 /* rule 2 can match eol */
@@ -975,13 +975,13 @@ YY_RULE_SETUP
 case 32:
 YY_RULE_SETUP
 #line 66 "lexer.l"
-; /* সিঙ্গেল লাইন কমেন্ট ইগনোর */
+; 
 	YY_BREAK
 case 33:
 /* rule 33 can match eol */
 YY_RULE_SETUP
 #line 67 "lexer.l"
-; /* মাল্টিলাইন কমেন্ট ইগনোর */
+; 
 	YY_BREAK
 case 34:
 YY_RULE_SETUP
