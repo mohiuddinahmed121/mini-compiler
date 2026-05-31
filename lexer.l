@@ -20,9 +20,21 @@ NUMBER      {DIGIT}+
 [ \t\r]+            ; 
 \n                  ; 
 
-"int"               { appendLex("KEYWORD", yytext); return INT; }
-"float"             { appendLex("KEYWORD", yytext); return FLOAT; }
-"char"              { appendLex("KEYWORD", yytext); return CHAR; }
+"int"               { 
+                        appendLex("KEYWORD", yytext); 
+                        yylval.treeVal.code_str = strdup(yytext);
+                        return INT; 
+                    }
+"float"             { 
+                        appendLex("KEYWORD", yytext); 
+                        yylval.treeVal.code_str = strdup(yytext);
+                        return FLOAT; 
+                    }
+"char"              { 
+                        appendLex("KEYWORD", yytext); 
+                        yylval.treeVal.code_str = strdup(yytext);
+                        return CHAR; 
+                    }
 "if"                { appendLex("KEYWORD", yytext); return IF; }
 "else"              { appendLex("KEYWORD", yytext); return ELSE; }
 "while"             { appendLex("KEYWORD", yytext); return WHILE; }

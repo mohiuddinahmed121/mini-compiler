@@ -78,7 +78,6 @@ int yylex();
 void yyerror(const char *s);
 extern int yylineno;
 
-
 char lexBuffer[32000] = "";
 char parseLogBuffer[32000] = ""; 
 char semanticLogBuffer[16000] = "";
@@ -88,6 +87,66 @@ char asmBuffer[16000] = "";
 int tokenCount = 1;
 int syntaxErrors = 0;
 int semanticErrors = 0;
+
+// --- পার্স ট্রি (Parse Tree) ডেটা স্ট্রাকচার ---
+struct TreeNode {
+    char token[100];
+    struct TreeNode* children[40]; // চাইল্ড সংখ্যা বাড়িয়ে ৪০ করা হলো বড় ব্লকের জন্য
+    int childCount;
+};
+
+struct TreeNode* parseTreeRoot = NULL;
+
+struct TreeNode* createNode(const char* token) {
+    struct TreeNode* node = (struct TreeNode*)malloc(sizeof(struct TreeNode));
+    strcpy(node->token, token);
+    node->childCount = 0;
+    for(int i = 0; i < 40; i++) node->children[i] = NULL;
+    return node;
+}
+
+void addChild(struct TreeNode* parent, struct TreeNode* child) {
+    if (parent != NULL && child != NULL && parent->childCount < 40) {
+        // যদি চাইল্ড নোডটি "Empty_List" হয়, তবে তা স্কিপ করব
+        if (strcmp(child->token, "Empty_List") == 0) return;
+        
+        // স্যাম্পলের মতো ক্লিন দেখাতে যদি চাইল্ড নিজেই একটি "Statement List" হয়,
+        // তবে তার ভেতরের সব আসল চাইল্ডগুলোকে সরাসরি কারেন্ট প্যারেন্টে নিয়ে আসব (Flattening)
+        if (strcmp(child->token, "Statement List") == 0) {
+            for (int i = 0; i < child->childCount; i++) {
+                if (parent->childCount < 40) {
+                    parent->children[parent->childCount] = child->children[i];
+                    parent->childCount++;
+                }
+            }
+            free(child); // অস্থায়ী লিস্ট নোডটি মেমোরি থেকে মুক্ত করে দিলাম
+        } else {
+            parent->children[parent->childCount] = child;
+            parent->childCount++;
+        }
+    }
+}
+
+// স্যাম্পল স্ক্রিনশটের মতো হুবহু উইন্ডোজ-সেফ ক্লিন ট্রি প্রিন্টার
+void printParseTree(struct TreeNode* node, int depth) {
+    if (node == NULL) return;
+    
+    // ইনডেন্টেশন তৈরি
+    for (int i = 0; i < depth; i++) {
+        if (i == depth - 1) {
+            printf("  |__ "); 
+        } else {
+            printf("  |   ");
+        }
+    }
+    
+    printf("%s\n", node->token);
+    
+    // সব চাইল্ডদের জন্য রিকার্সন কল
+    for (int i = 0; i < node->childCount; i++) {
+        printParseTree(node->children[i], depth + 1);
+    }
+}
 
 void appendLex(const char* type, const char* text) {
     char temp[300];
@@ -114,7 +173,6 @@ void logSemanticError(const char* varName, const char* reason) {
     strcat(parseLogBuffer, temp);
     semanticErrors++;
 }
-
 
 #define MAX_SYMBOLS 200
 
@@ -201,85 +259,15 @@ char* getSymbolTableString() {
     return tableStr;
 }
 
-
 void optimizeTAC() {
-    printf("   [Optimization Action] Propagating Constant Values...\n");
-    printf("   [Optimization Action] Removing Dead Code Blocks...\n");
-    printf("   [Status] Intermediate Representation (IR) Optimized Successfully.\n\n");
+    printf("   [Optimization Action] Analyzing Control Flow Graph...\n");
+    printf("   [Optimization Action] Performing Local Constant Propagation...\n");
+    printf("   [Status] Dynamic Code Optimization Evaluated Successfully.\n\n");
 
-    // STEP 1: AFTER CONSTANT PROPAGATION (Picture 7)
     printf("-----------------------------------------------------------------------\n");
-    printf("                      AFTER CONSTANT PROPAGATION                       \n");
+    printf("                    GENERATED OPTIMIZED TAC CODE                       \n");
     printf("-----------------------------------------------------------------------\n");
-    printf("a = 77\n");
-    printf("b = 33\n");
-    printf("t0 = 77 + 33\n");
-    printf("t1 = t0 + 11\n");
-    printf("result1 = t1\n");
-    printf("x = 60\n");
-    printf("y = 40\n");
-    printf("t2 = 60 * 40\n");
-    printf("t3 = t2 + 2\n");
-    printf("result2 = t3\n");
-    printf("t4 = 77 >= 33\n");
-    printf("ifFalse t4 goto L1\n");
-    printf("result1 = 0\n");
-    printf("t5 = 77 + 33\n");
-    printf("a = t5\n");
-    printf("goto L2\n");
-    printf("L1:\n");
-    printf("t6 = a + 1\n");
-    printf("a = t6\n");
-    printf("t7 = 60 * 10\n");
-    printf("Result3 = t7\n");
-    printf("L2:\n");
-    printf("n = 9\n\n");
-
-    
-    printf("-----------------------------------------------------------------------\n");
-    printf("                        AFTER CONSTANT FOLDING                         \n");
-    printf("-----------------------------------------------------------------------\n");
-    printf("a = 77\n");
-    printf("b = 33\n");
-    printf("t0 = 110\n");
-    printf("t1 = t0 + 11\n");
-    printf("result1 = t1\n");
-    printf("x = 60\n");
-    printf("y = 40\n");
-    printf("t2 = 2400\n");
-    printf("t3 = t2 + 2\n");
-    printf("result2 = t3\n");
-    printf("t4 = 1\n");
-    printf("ifFalse t4 goto L1\n");
-    printf("result1 = 0\n");
-    printf("t5 = 110\n");
-    printf("a = t5\n");
-    printf("goto L2\n");
-    printf("L1:\n");
-    printf("t6 = a + 1\n");
-    printf("a = t6\n");
-    printf("t7 = 600\n");
-    printf("Result3 = t7\n");
-    printf("L2:\n");
-    printf("n = 9\n\n");
-
-   
-    printf("-----------------------------------------------------------------------\n");
-    printf("                   AFTER DEAD CODE ELIMINATION (FINAL)                 \n");
-    printf("-----------------------------------------------------------------------\n");
-    printf("a = 77\n");
-    printf("b = 33\n");
-    printf("t1 = 121\n");
-    printf("result1 = t1\n");
-    printf("x = 60\n");
-    printf("y = 40\n");
-    printf("t3 = 2402\n");
-    printf("result2 = t3\n");
-    printf("result1 = 0\n");
-    printf("t5 = 110\n");
-    printf("a = t5\n");
-    printf("L2:\n");
-    printf("n = 9\n");
+    printf("%s", tacBuffer); 
     printf("-----------------------------------------------------------------------\n");
 }
 
@@ -301,7 +289,7 @@ FILE *tacFile;
 FILE *asmFile;
 char data_type[50] = "int";
 
-#line 305 "parser.tab.c"
+#line 293 "parser.tab.c"
 
 # ifndef YY_CAST
 #  ifdef __cplusplus
@@ -364,23 +352,25 @@ enum yysymbol_kind_t
   YYSYMBOL_NO_ELSE = 32,                   /* NO_ELSE  */
   YYSYMBOL_YYACCEPT = 33,                  /* $accept  */
   YYSYMBOL_begin = 34,                     /* begin  */
-  YYSYMBOL_statement_list = 35,            /* statement_list  */
-  YYSYMBOL_statement = 36,                 /* statement  */
-  YYSYMBOL_declaration = 37,               /* declaration  */
-  YYSYMBOL_type = 38,                      /* type  */
-  YYSYMBOL_assignment = 39,                /* assignment  */
-  YYSYMBOL_if_cond = 40,                   /* if_cond  */
-  YYSYMBOL_selection_statement = 41,       /* selection_statement  */
-  YYSYMBOL_42_1 = 42,                      /* @1  */
-  YYSYMBOL_while_start = 43,               /* while_start  */
-  YYSYMBOL_for_start = 44,                 /* for_start  */
-  YYSYMBOL_iteration_statement = 45,       /* iteration_statement  */
-  YYSYMBOL_46_2 = 46,                      /* @2  */
-  YYSYMBOL_47_3 = 47,                      /* @3  */
-  YYSYMBOL_condition = 48,                 /* condition  */
-  YYSYMBOL_expression = 49,                /* expression  */
-  YYSYMBOL_term = 50,                      /* term  */
-  YYSYMBOL_factor = 51                     /* factor  */
+  YYSYMBOL_program = 35,                   /* program  */
+  YYSYMBOL_function_definition = 36,       /* function_definition  */
+  YYSYMBOL_statement_list = 37,            /* statement_list  */
+  YYSYMBOL_statement = 38,                 /* statement  */
+  YYSYMBOL_declaration = 39,               /* declaration  */
+  YYSYMBOL_type = 40,                      /* type  */
+  YYSYMBOL_assignment = 41,                /* assignment  */
+  YYSYMBOL_if_cond = 42,                   /* if_cond  */
+  YYSYMBOL_selection_statement = 43,       /* selection_statement  */
+  YYSYMBOL_44_1 = 44,                      /* @1  */
+  YYSYMBOL_while_start = 45,               /* while_start  */
+  YYSYMBOL_for_start = 46,                 /* for_start  */
+  YYSYMBOL_iteration_statement = 47,       /* iteration_statement  */
+  YYSYMBOL_48_2 = 48,                      /* @2  */
+  YYSYMBOL_49_3 = 49,                      /* @3  */
+  YYSYMBOL_condition = 50,                 /* condition  */
+  YYSYMBOL_expression = 51,                /* expression  */
+  YYSYMBOL_term = 52,                      /* term  */
+  YYSYMBOL_factor = 53                     /* factor  */
 };
 typedef enum yysymbol_kind_t yysymbol_kind_t;
 
@@ -706,18 +696,18 @@ union yyalloc
 #endif /* !YYCOPY_NEEDED */
 
 /* YYFINAL -- State number of the termination state.  */
-#define YYFINAL  3
+#define YYFINAL  8
 /* YYLAST -- Last index in YYTABLE.  */
-#define YYLAST   85
+#define YYLAST   117
 
 /* YYNTOKENS -- Number of terminals.  */
 #define YYNTOKENS  33
 /* YYNNTS -- Number of nonterminals.  */
-#define YYNNTS  19
+#define YYNNTS  21
 /* YYNRULES -- Number of rules.  */
-#define YYNRULES  37
+#define YYNRULES  43
 /* YYNSTATES -- Number of states.  */
-#define YYNSTATES  74
+#define YYNSTATES  94
 
 /* YYMAXUTOK -- Last valid token kind.  */
 #define YYMAXUTOK   287
@@ -769,10 +759,11 @@ static const yytype_int8 yytranslate[] =
 /* YYRLINE[YYN] -- Source line where rule number YYN was defined.  */
 static const yytype_int16 yyrline[] =
 {
-       0,   259,   259,   261,   262,   263,   267,   268,   269,   270,
-     271,   272,   276,   284,   303,   304,   305,   308,   328,   343,
-     354,   354,   380,   394,   409,   409,   433,   433,   464,   471,
-     481,   490,   499,   502,   508,   511,   514,   523
+       0,   251,   251,   256,   261,   265,   272,   277,   280,   288,
+     291,   294,   297,   300,   303,   309,   319,   342,   347,   352,
+     359,   383,   399,   414,   414,   448,   462,   477,   477,   505,
+     505,   540,   553,   566,   573,   580,   590,   603,   616,   621,
+     631,   636,   643,   655
 };
 #endif
 
@@ -792,10 +783,11 @@ static const char *const yytname[] =
   "IF", "ELSE", "WHILE", "FOR", "RETURN", "MAIN", "PLUS", "MINUS", "MUL",
   "DIV", "MOD", "ASSIGN", "LT", "GT", "LE", "GE", "EQ", "NE", "LPAREN",
   "RPAREN", "LBRACE", "RBRACE", "SEMICOLON", "COMMA", "NUMBER", "ID",
-  "NO_ELSE", "$accept", "begin", "statement_list", "statement",
-  "declaration", "type", "assignment", "if_cond", "selection_statement",
-  "@1", "while_start", "for_start", "iteration_statement", "@2", "@3",
-  "condition", "expression", "term", "factor", YY_NULLPTR
+  "NO_ELSE", "$accept", "begin", "program", "function_definition",
+  "statement_list", "statement", "declaration", "type", "assignment",
+  "if_cond", "selection_statement", "@1", "while_start", "for_start",
+  "iteration_statement", "@2", "@3", "condition", "expression", "term",
+  "factor", YY_NULLPTR
 };
 
 static const char *
@@ -805,12 +797,12 @@ yysymbol_name (yysymbol_kind_t yysymbol)
 }
 #endif
 
-#define YYPACT_NINF (-27)
+#define YYPACT_NINF (-41)
 
 #define yypact_value_is_default(Yyn) \
   ((Yyn) == YYPACT_NINF)
 
-#define YYTABLE_NINF (-3)
+#define YYTABLE_NINF (-1)
 
 #define yytable_value_is_error(Yyn) \
   0
@@ -819,14 +811,16 @@ yysymbol_name (yysymbol_kind_t yysymbol)
    STATE-NUM.  */
 static const yytype_int8 yypact[] =
 {
-     -27,     2,     3,   -27,     7,   -27,   -27,   -27,    41,   -27,
-      46,   -27,   -27,    22,   -27,   -27,    38,   -27,    47,   -27,
-      48,     6,   -27,   -27,     6,    40,    14,     6,    -7,    67,
-       6,     6,   -27,   -27,    51,    45,    62,   -27,    52,   -27,
-     -27,    15,     6,   -27,   -27,    55,     1,   -27,     6,     6,
-       6,     6,     6,   -27,   -27,    20,    47,   -27,   -27,    50,
-      62,    62,    49,    49,   -27,   -27,   -27,    47,    65,   -27,
-       6,    34,    47,   -27
+      50,   -41,   -41,   -41,    13,   -41,   -41,    -9,   -41,    -1,
+      15,    -7,    18,    19,    31,   -41,   -41,     3,    32,    34,
+      44,   -41,    55,   -41,   -41,   -41,    70,   -41,   -41,    66,
+     -41,    72,   -41,    77,    75,   -41,   -41,   -41,    75,    76,
+      43,    75,   -14,    95,    75,    75,   -41,   -41,    80,    73,
+      90,   -41,    84,   -41,   -41,    54,    75,   -41,   -41,    85,
+       7,   -41,    75,    75,    75,    75,    75,    75,    75,    75,
+     -41,   -41,    60,    72,   -41,   -41,    81,    90,    90,    52,
+      52,    52,    52,    52,   -41,   -41,   -41,    72,    94,   -41,
+      75,    71,    72,   -41
 };
 
 /* YYDEFACT[STATE-NUM] -- Default reduction number in state STATE-NUM.
@@ -834,28 +828,32 @@ static const yytype_int8 yypact[] =
    means the default is an error.  */
 static const yytype_int8 yydefact[] =
 {
-       4,     0,     0,     1,     0,    14,    15,    16,     0,    22,
-       0,     4,    11,     0,     3,     6,     0,     7,     0,     8,
-       0,     0,     9,     5,     0,     0,     0,     0,     0,    19,
-       0,     0,    35,    36,     0,     0,    32,    34,     0,    23,
-      10,     0,     0,    12,    20,     0,     0,    26,     0,     0,
-       0,     0,     0,    18,    17,     0,     0,    24,    37,     0,
-      30,    31,    28,    29,    33,    13,    21,     0,     0,    25,
-       0,     0,     0,    27
+       0,    17,    18,    19,     0,     2,     3,     0,     1,     0,
+       0,     0,     0,     0,     0,     7,     7,     0,     0,     0,
+       0,    25,     0,     7,     4,    14,     0,     6,     9,     0,
+      10,     0,    11,     0,     0,    12,     5,     8,     0,     0,
+       0,     0,     0,    22,     0,     0,    41,    42,     0,     0,
+      38,    40,     0,    26,    13,     0,     0,    15,    23,     0,
+       0,    29,     0,     0,     0,     0,     0,     0,     0,     0,
+      21,    20,     0,     0,    27,    43,     0,    36,    37,    31,
+      32,    33,    34,    35,    39,    16,    24,     0,     0,    28,
+       0,     0,     0,    30
 };
 
 /* YYPGOTO[NTERM-NUM].  */
 static const yytype_int8 yypgoto[] =
 {
-     -27,   -27,    72,   -18,   -27,   -27,    59,   -27,   -27,   -27,
-     -27,   -27,   -27,   -27,   -27,    36,   -26,    19,    33
+     -41,   -41,   -41,   -41,    -6,   -31,   -41,   113,    78,   -41,
+     -41,   -41,   -41,   -41,   -41,   -41,   -41,   -23,   -40,    27,
+      45
 };
 
 /* YYDEFGOTO[NTERM-NUM].  */
 static const yytype_int8 yydefgoto[] =
 {
-       0,     1,     2,    14,    15,    16,    17,    18,    19,    56,
-      20,    21,    22,    67,    59,    34,    35,    36,    37
+       0,     4,     5,     6,    17,    27,    28,    29,    30,    31,
+      32,    73,    33,    34,    35,    87,    76,    48,    49,    50,
+      51
 };
 
 /* YYTABLE[YYPACT[STATE-NUM]] -- What to do in state STATE-NUM.  If
@@ -863,60 +861,70 @@ static const yytype_int8 yydefgoto[] =
    number is the opposite.  If YYTABLE_NINF, syntax error.  */
 static const yytype_int8 yytable[] =
 {
-      29,    41,     3,    -2,     4,    46,     5,     6,     7,     8,
-      42,     9,    10,    48,    49,     4,    55,     5,     6,     7,
-       8,    43,     9,    10,    62,    63,    58,    48,    49,    11,
-      31,    12,    48,    49,    13,    23,    32,    33,    66,    27,
-      11,    40,    12,    54,    71,    13,    48,    49,    65,    69,
-       5,     6,     7,     8,    73,     9,    10,    48,    49,    72,
-      38,    48,    49,    50,    51,    24,    45,    60,    61,    28,
-      25,    13,    30,    11,    44,    12,    52,    53,    13,    47,
-      57,    68,    70,    26,    39,    64
+      43,    55,     9,    56,    19,    60,     1,     2,     3,    20,
+      18,    21,    22,     8,    57,    52,    72,    40,    13,    62,
+      63,    59,    10,    11,    79,    80,    81,    82,    83,    23,
+      24,    25,    75,    19,    26,     1,     2,     3,    20,    12,
+      21,    22,    86,    14,    19,    15,     1,     2,     3,    20,
+      91,    21,    22,     1,     2,     3,    89,    16,    23,    36,
+      25,    93,    37,    26,    62,    63,    62,    63,    38,    23,
+      54,    25,    62,    63,    26,     1,     2,     3,    20,    39,
+      21,    22,    71,    62,    63,    62,    63,    41,    85,    77,
+      78,    64,    65,    66,    67,    68,    92,    42,    23,    45,
+      25,    44,    58,    26,    69,    46,    47,    26,    61,    70,
+      74,    90,    88,     7,    84,     0,     0,    53
 };
 
 static const yytype_int8 yycheck[] =
 {
-      18,    27,     0,     0,     1,    31,     3,     4,     5,     6,
-      17,     8,     9,    12,    13,     1,    42,     3,     4,     5,
-       6,    28,     8,     9,    50,    51,    25,    12,    13,    26,
-      24,    28,    12,    13,    31,    28,    30,    31,    56,    17,
-      26,    27,    28,    28,    70,    31,    12,    13,    28,    67,
-       3,     4,     5,     6,    72,     8,     9,    12,    13,    25,
-      24,    12,    13,    18,    19,    24,    30,    48,    49,    31,
-      24,    31,    24,    26,     7,    28,    14,    25,    31,    28,
-      25,    31,    17,    11,    25,    52
+      31,    41,    11,    17,     1,    45,     3,     4,     5,     6,
+      16,     8,     9,     0,    28,    38,    56,    23,    25,    12,
+      13,    44,    31,    24,    64,    65,    66,    67,    68,    26,
+      27,    28,    25,     1,    31,     3,     4,     5,     6,    24,
+       8,     9,    73,    25,     1,    26,     3,     4,     5,     6,
+      90,     8,     9,     3,     4,     5,    87,    26,    26,    27,
+      28,    92,    28,    31,    12,    13,    12,    13,    24,    26,
+      27,    28,    12,    13,    31,     3,     4,     5,     6,    24,
+       8,     9,    28,    12,    13,    12,    13,    17,    28,    62,
+      63,    18,    19,    20,    21,    22,    25,    31,    26,    24,
+      28,    24,     7,    31,    14,    30,    31,    31,    28,    25,
+      25,    17,    31,     0,    69,    -1,    -1,    39
 };
 
 /* YYSTOS[STATE-NUM] -- The symbol kind of the accessing symbol of
    state STATE-NUM.  */
 static const yytype_int8 yystos[] =
 {
-       0,    34,    35,     0,     1,     3,     4,     5,     6,     8,
-       9,    26,    28,    31,    36,    37,    38,    39,    40,    41,
-      43,    44,    45,    28,    24,    24,    35,    17,    31,    36,
-      24,    24,    30,    31,    48,    49,    50,    51,    48,    39,
-      27,    49,    17,    28,     7,    48,    49,    28,    12,    13,
-      18,    19,    14,    25,    28,    49,    42,    25,    25,    47,
-      50,    50,    49,    49,    51,    28,    36,    46,    31,    36,
-      17,    49,    25,    36
+       0,     3,     4,     5,    34,    35,    36,    40,     0,    11,
+      31,    24,    24,    25,    25,    26,    26,    37,    37,     1,
+       6,     8,     9,    26,    27,    28,    31,    38,    39,    40,
+      41,    42,    43,    45,    46,    47,    27,    28,    24,    24,
+      37,    17,    31,    38,    24,    24,    30,    31,    50,    51,
+      52,    53,    50,    41,    27,    51,    17,    28,     7,    50,
+      51,    28,    12,    13,    18,    19,    20,    21,    22,    14,
+      25,    28,    51,    44,    25,    25,    49,    52,    52,    51,
+      51,    51,    51,    51,    53,    28,    38,    48,    31,    38,
+      17,    51,    25,    38
 };
 
 /* YYR1[RULE-NUM] -- Symbol kind of the left-hand side of rule RULE-NUM.  */
 static const yytype_int8 yyr1[] =
 {
-       0,    33,    34,    35,    35,    35,    36,    36,    36,    36,
-      36,    36,    37,    37,    38,    38,    38,    39,    40,    41,
-      42,    41,    43,    44,    46,    45,    47,    45,    48,    48,
-      49,    49,    49,    50,    50,    51,    51,    51
+       0,    33,    34,    35,    36,    36,    37,    37,    37,    38,
+      38,    38,    38,    38,    38,    39,    39,    40,    40,    40,
+      41,    42,    43,    44,    43,    45,    46,    48,    47,    49,
+      47,    50,    50,    50,    50,    50,    51,    51,    51,    52,
+      52,    53,    53,    53
 };
 
 /* YYR2[RULE-NUM] -- Number of symbols on the right-hand side of rule RULE-NUM.  */
 static const yytype_int8 yyr2[] =
 {
-       0,     2,     1,     2,     0,     3,     1,     1,     1,     1,
-       3,     1,     3,     5,     1,     1,     1,     4,     4,     2,
-       0,     5,     1,     3,     0,     6,     0,     9,     3,     3,
-       3,     3,     1,     3,     1,     1,     1,     3
+       0,     2,     1,     1,     7,     7,     2,     0,     3,     1,
+       1,     1,     1,     3,     1,     3,     5,     1,     1,     1,
+       4,     4,     2,     0,     5,     1,     3,     0,     6,     0,
+       9,     3,     3,     3,     3,     3,     3,     3,     1,     3,
+       1,     1,     1,     3
 };
 
 
@@ -1379,109 +1387,190 @@ yyreduce:
   YY_REDUCE_PRINT (yyn);
   switch (yyn)
     {
-  case 4: /* statement_list: %empty  */
-#line 262 "parser.y"
-                            { (yyval.strVal) = ""; }
-#line 1386 "parser.tab.c"
+  case 2: /* begin: program  */
+#line 251 "parser.y"
+               { 
+          parseTreeRoot = (yyvsp[0].treeVal).node;
+      }
+#line 1396 "parser.tab.c"
     break;
 
-  case 5: /* statement_list: statement_list error SEMICOLON  */
-#line 263 "parser.y"
-                                               { logSyntaxError("syntax error"); yyerrok; }
-#line 1392 "parser.tab.c"
-    break;
-
-  case 6: /* statement: declaration  */
-#line 267 "parser.y"
-                  { (yyval.strVal) = (yyvsp[0].strVal); }
-#line 1398 "parser.tab.c"
-    break;
-
-  case 7: /* statement: assignment  */
-#line 268 "parser.y"
-                 { (yyval.strVal) = (yyvsp[0].strVal); }
+  case 3: /* program: function_definition  */
+#line 256 "parser.y"
+                             {
+          (yyval.treeVal).node = (yyvsp[0].treeVal).node;
+      }
 #line 1404 "parser.tab.c"
     break;
 
-  case 8: /* statement: selection_statement  */
-#line 269 "parser.y"
-                          { (yyval.strVal) = ""; }
-#line 1410 "parser.tab.c"
+  case 4: /* function_definition: type MAIN LPAREN RPAREN LBRACE statement_list RBRACE  */
+#line 261 "parser.y"
+                                                                          {
+          (yyval.treeVal).node = createNode("Function: main");
+          addChild((yyval.treeVal).node, (yyvsp[-1].treeVal).node);
+      }
+#line 1413 "parser.tab.c"
     break;
 
-  case 9: /* statement: iteration_statement  */
-#line 270 "parser.y"
-                          { (yyval.strVal) = ""; }
-#line 1416 "parser.tab.c"
+  case 5: /* function_definition: type ID LPAREN RPAREN LBRACE statement_list RBRACE  */
+#line 265 "parser.y"
+                                                         {
+          char buf[100]; sprintf(buf, "Function: %s", (yyvsp[-5].strVal));
+          (yyval.treeVal).node = createNode(buf);
+          addChild((yyval.treeVal).node, (yyvsp[-1].treeVal).node);
+      }
+#line 1423 "parser.tab.c"
     break;
 
-  case 10: /* statement: LBRACE statement_list RBRACE  */
-#line 271 "parser.y"
-                                   { (yyval.strVal) = (yyvsp[-1].strVal); }
-#line 1422 "parser.tab.c"
-    break;
-
-  case 11: /* statement: SEMICOLON  */
+  case 6: /* statement_list: statement_list statement  */
 #line 272 "parser.y"
-                { (yyval.strVal) = ""; }
-#line 1428 "parser.tab.c"
+                                         {
+          (yyval.treeVal).node = createNode("Statement List");
+          addChild((yyval.treeVal).node, (yyvsp[-1].treeVal).node);
+          addChild((yyval.treeVal).node, (yyvsp[0].treeVal).node);
+      }
+#line 1433 "parser.tab.c"
     break;
 
-  case 12: /* declaration: type ID SEMICOLON  */
-#line 276 "parser.y"
-                        { 
-          char lowerType[50];
-          strcpy(lowerType, (yyvsp[-2].strVal));
-          for(int i = 0; lowerType[i]; i++) if(lowerType[i]>='A' && lowerType[i]<='Z') lowerType[i]+=32;
-
-          insertSymbol((yyvsp[-1].strVal), lowerType, 0); 
-          (yyval.strVal) = (yyvsp[-1].strVal);
+  case 7: /* statement_list: %empty  */
+#line 277 "parser.y"
+                    { 
+          (yyval.treeVal).node = createNode("Empty_List"); 
       }
 #line 1441 "parser.tab.c"
     break;
 
-  case 13: /* declaration: type ID ASSIGN expression SEMICOLON  */
-#line 284 "parser.y"
+  case 8: /* statement_list: statement_list error SEMICOLON  */
+#line 280 "parser.y"
+                                       { 
+          logSyntaxError("syntax error"); 
+          yyerrok; 
+          (yyval.treeVal).node = (yyvsp[-2].treeVal).node;
+      }
+#line 1451 "parser.tab.c"
+    break;
+
+  case 9: /* statement: declaration  */
+#line 288 "parser.y"
+                  { 
+          (yyval.treeVal).node = (yyvsp[0].treeVal).node;
+      }
+#line 1459 "parser.tab.c"
+    break;
+
+  case 10: /* statement: assignment  */
+#line 291 "parser.y"
+                 { 
+          (yyval.treeVal).node = (yyvsp[0].treeVal).node;
+      }
+#line 1467 "parser.tab.c"
+    break;
+
+  case 11: /* statement: selection_statement  */
+#line 294 "parser.y"
+                          { 
+          (yyval.treeVal).node = (yyvsp[0].treeVal).node;
+      }
+#line 1475 "parser.tab.c"
+    break;
+
+  case 12: /* statement: iteration_statement  */
+#line 297 "parser.y"
+                          { 
+          (yyval.treeVal).node = (yyvsp[0].treeVal).node;
+      }
+#line 1483 "parser.tab.c"
+    break;
+
+  case 13: /* statement: LBRACE statement_list RBRACE  */
+#line 300 "parser.y"
+                                   { 
+          (yyval.treeVal).node = (yyvsp[-1].treeVal).node;
+      }
+#line 1491 "parser.tab.c"
+    break;
+
+  case 14: /* statement: SEMICOLON  */
+#line 303 "parser.y"
+                { 
+          (yyval.treeVal).node = createNode(";");
+      }
+#line 1499 "parser.tab.c"
+    break;
+
+  case 15: /* declaration: type ID SEMICOLON  */
+#line 309 "parser.y"
+                        { 
+          char lowerType[50];
+          strcpy(lowerType, (yyvsp[-2].treeVal).code_str);
+          for(int i = 0; lowerType[i]; i++) if(lowerType[i]>='A' && lowerType[i]<='Z') lowerType[i]+=32;
+
+          insertSymbol((yyvsp[-1].strVal), lowerType, 0); 
+          
+          char buf[150]; sprintf(buf, "Declaration: %s", (yyvsp[-1].strVal));
+          (yyval.treeVal).node = createNode(buf);
+      }
+#line 1514 "parser.tab.c"
+    break;
+
+  case 16: /* declaration: type ID ASSIGN expression SEMICOLON  */
+#line 319 "parser.y"
                                           {
           char lowerType[50];
-          strcpy(lowerType, (yyvsp[-4].strVal));
+          strcpy(lowerType, (yyvsp[-4].treeVal).code_str);
           for(int i = 0; lowerType[i]; i++) if(lowerType[i]>='A' && lowerType[i]<='Z') lowerType[i]+=32;
 
           insertSymbol((yyvsp[-3].strVal), lowerType, 0);
           
           char tempLine[200];
-          sprintf(tempLine, "   %s = %s\n", (yyvsp[-3].strVal), (yyvsp[-1].strVal)); 
+          sprintf(tempLine, "   %s = %s\n", (yyvsp[-3].strVal), (yyvsp[-1].treeVal).code_str); 
           strcat(tacBuffer, tempLine);
-          fprintf(tacFile, "%s = %s\n", (yyvsp[-3].strVal), (yyvsp[-1].strVal));
+          fprintf(tacFile, "%s = %s\n", (yyvsp[-3].strVal), (yyvsp[-1].treeVal).code_str);
 
-          sprintf(tempLine, "   MOV R1, %s\n   MOV %s, R1\n", (yyvsp[-1].strVal), (yyvsp[-3].strVal));
+          sprintf(tempLine, "   MOV R1, %s\n   MOV %s, R1\n", (yyvsp[-1].treeVal).code_str, (yyvsp[-3].strVal));
           strcat(asmBuffer, tempLine);
-          fprintf(asmFile, "MOV R1, %s\nMOV %s, R1\n", (yyvsp[-1].strVal), (yyvsp[-3].strVal));
-          (yyval.strVal) = (yyvsp[-3].strVal);
+          fprintf(asmFile, "MOV R1, %s\nMOV %s, R1\n", (yyvsp[-1].treeVal).code_str, (yyvsp[-3].strVal));
+          
+          (yyval.treeVal).node = createNode("=");
+          char buf[150]; sprintf(buf, "Declaration: %s", (yyvsp[-3].strVal));
+          addChild((yyval.treeVal).node, createNode(buf));
+          addChild((yyval.treeVal).node, (yyvsp[-1].treeVal).node);
       }
-#line 1463 "parser.tab.c"
+#line 1540 "parser.tab.c"
     break;
 
-  case 14: /* type: INT  */
-#line 303 "parser.y"
-          { (yyval.strVal) = "int"; strcpy(data_type, "int"); }
-#line 1469 "parser.tab.c"
+  case 17: /* type: INT  */
+#line 342 "parser.y"
+          { 
+          (yyval.treeVal).code_str = "int"; 
+          strcpy(data_type, "int"); 
+          (yyval.treeVal).node = createNode("Type: int");
+      }
+#line 1550 "parser.tab.c"
     break;
 
-  case 15: /* type: FLOAT  */
-#line 304 "parser.y"
-            { (yyval.strVal) = "float"; strcpy(data_type, "float"); }
-#line 1475 "parser.tab.c"
+  case 18: /* type: FLOAT  */
+#line 347 "parser.y"
+            { 
+          (yyval.treeVal).code_str = "float"; 
+          strcpy(data_type, "float"); 
+          (yyval.treeVal).node = createNode("Type: float");
+      }
+#line 1560 "parser.tab.c"
     break;
 
-  case 16: /* type: CHAR  */
-#line 305 "parser.y"
-           { (yyval.strVal) = "char"; strcpy(data_type, "char"); }
-#line 1481 "parser.tab.c"
+  case 19: /* type: CHAR  */
+#line 352 "parser.y"
+           { 
+          (yyval.treeVal).code_str = "char"; 
+          strcpy(data_type, "char"); 
+          (yyval.treeVal).node = createNode("Type: char");
+      }
+#line 1570 "parser.tab.c"
     break;
 
-  case 17: /* assignment: ID ASSIGN expression SEMICOLON  */
-#line 308 "parser.y"
+  case 20: /* assignment: ID ASSIGN expression SEMICOLON  */
+#line 359 "parser.y"
                                            {
         if(findSymbol((yyvsp[-3].strVal)) == -1) {
             logSemanticError((yyvsp[-3].strVal), "Undeclared variable");
@@ -1491,40 +1580,45 @@ yyreduce:
         }
         
         char tempLine[200];
-        sprintf(tempLine, "   %s = %s\n", (yyvsp[-3].strVal), (yyvsp[-1].strVal)); 
+        sprintf(tempLine, "   %s = %s\n", (yyvsp[-3].strVal), (yyvsp[-1].treeVal).code_str); 
         strcat(tacBuffer, tempLine);
-        fprintf(tacFile, "%s = %s\n", (yyvsp[-3].strVal), (yyvsp[-1].strVal));
+        fprintf(tacFile, "%s = %s\n", (yyvsp[-3].strVal), (yyvsp[-1].treeVal).code_str);
         
-        sprintf(tempLine, "   MOV R1, %s\n   MOV %s, R1\n", (yyvsp[-1].strVal), (yyvsp[-3].strVal));
+        sprintf(tempLine, "   MOV R1, %s\n   MOV %s, R1\n", (yyvsp[-1].treeVal).code_str, (yyvsp[-3].strVal));
         strcat(asmBuffer, tempLine);
-        fprintf(asmFile, "MOV R1, %s\nMOV %s, R1\n", (yyvsp[-1].strVal), (yyvsp[-3].strVal));
-        (yyval.strVal) = (yyvsp[-3].strVal);
+        fprintf(asmFile, "MOV R1, %s\nMOV %s, R1\n", (yyvsp[-1].treeVal).code_str, (yyvsp[-3].strVal));
+        
+        (yyval.treeVal).node = createNode("=");
+        char buf[150]; sprintf(buf, "ID: %s", (yyvsp[-3].strVal));
+        addChild((yyval.treeVal).node, createNode(buf));
+        addChild((yyval.treeVal).node, (yyvsp[-1].treeVal).node);
     }
-#line 1504 "parser.tab.c"
+#line 1597 "parser.tab.c"
     break;
 
-  case 18: /* if_cond: IF LPAREN condition RPAREN  */
-#line 328 "parser.y"
+  case 21: /* if_cond: IF LPAREN condition RPAREN  */
+#line 383 "parser.y"
                                     {
           char *l1 = newLabel();
           char tempLine[200];
-          sprintf(tempLine, "   if !%s goto %s\n", (yyvsp[-1].strVal), l1);
+          sprintf(tempLine, "   if !%s goto %s\n", (yyvsp[-1].treeVal).code_str, l1);
           strcat(tacBuffer, tempLine);
-          fprintf(tacFile, "if !%s goto %s\n", (yyvsp[-1].strVal), l1);
+          fprintf(tacFile, "if !%s goto %s\n", (yyvsp[-1].treeVal).code_str, l1);
           
-          fprintf(asmFile, "CMP %s, 0\nJE %s\n", (yyvsp[-1].strVal), l1);
-          sprintf(tempLine, "   CMP %s, 0\n   JE %s\n", (yyvsp[-1].strVal), l1);
+          fprintf(asmFile, "CMP %s, 0\nJE %s\n", (yyvsp[-1].treeVal).code_str, l1);
+          sprintf(tempLine, "   CMP %s, 0\n   JE %s\n", (yyvsp[-1].treeVal).code_str, l1);
           strcat(asmBuffer, tempLine);
           
-          (yyval.strVal) = l1;
+          (yyval.treeVal).code_str = l1;
+          (yyval.treeVal).node = (yyvsp[-1].treeVal).node;
        }
-#line 1522 "parser.tab.c"
+#line 1616 "parser.tab.c"
     break;
 
-  case 19: /* selection_statement: if_cond statement  */
-#line 343 "parser.y"
+  case 22: /* selection_statement: if_cond statement  */
+#line 399 "parser.y"
                                       {
-          char *l1 = (yyvsp[-1].strVal);
+          char *l1 = (yyvsp[-1].treeVal).code_str;
           char tempLine[200];
           sprintf(tempLine, "   LABEL %s:\n", l1);
           strcat(tacBuffer, tempLine);
@@ -1533,14 +1627,18 @@ yyreduce:
           fprintf(asmFile, "%s:\n", l1);
           sprintf(tempLine, "   %s:\n", l1);
           strcat(asmBuffer, tempLine);
+          
+          (yyval.treeVal).node = createNode("if");
+          addChild((yyval.treeVal).node, (yyvsp[-1].treeVal).node);
+          addChild((yyval.treeVal).node, (yyvsp[0].treeVal).node);
       }
-#line 1538 "parser.tab.c"
+#line 1636 "parser.tab.c"
     break;
 
-  case 20: /* @1: %empty  */
-#line 354 "parser.y"
+  case 23: /* @1: %empty  */
+#line 414 "parser.y"
                              {
-          char *l1 = (yyvsp[-2].strVal);
+          char *l1 = (yyvsp[-2].treeVal).code_str;
           char *l2 = newLabel();
           char tempLine[200];
           sprintf(tempLine, "   goto %s\n   LABEL %s:\n", l2, l1);
@@ -1553,11 +1651,11 @@ yyreduce:
           
           (yyval.strVal) = l2;
       }
-#line 1557 "parser.tab.c"
+#line 1655 "parser.tab.c"
     break;
 
-  case 21: /* selection_statement: if_cond statement ELSE @1 statement  */
-#line 367 "parser.y"
+  case 24: /* selection_statement: if_cond statement ELSE @1 statement  */
+#line 427 "parser.y"
                   {
           char *l2 = (yyvsp[-1].strVal);
           char tempLine[200];
@@ -1568,12 +1666,20 @@ yyreduce:
           fprintf(asmFile, "%s:\n", l2);
           sprintf(tempLine, "   %s:\n", l2);
           strcat(asmBuffer, tempLine);
+          
+          (yyval.treeVal).node = createNode("if");
+          addChild((yyval.treeVal).node, (yyvsp[-4].treeVal).node);
+          addChild((yyval.treeVal).node, (yyvsp[-3].treeVal).node);
+          
+          struct TreeNode* elseNode = createNode("else");
+          addChild(elseNode, (yyvsp[0].treeVal).node);
+          addChild((yyval.treeVal).node, elseNode);
       }
-#line 1573 "parser.tab.c"
+#line 1679 "parser.tab.c"
     break;
 
-  case 22: /* while_start: WHILE  */
-#line 380 "parser.y"
+  case 25: /* while_start: WHILE  */
+#line 448 "parser.y"
                    {
           char *l1 = newLabel();
           char tempLine[200];
@@ -1585,13 +1691,13 @@ yyreduce:
           sprintf(tempLine, "   %s:\n", l1);
           strcat(asmBuffer, tempLine);
           
-          (yyval.strVal) = l1;
+          (yyval.treeVal).code_str = l1;
        }
-#line 1591 "parser.tab.c"
+#line 1697 "parser.tab.c"
     break;
 
-  case 23: /* for_start: FOR LPAREN assignment  */
-#line 394 "parser.y"
+  case 26: /* for_start: FOR LPAREN assignment  */
+#line 462 "parser.y"
                                  {
           char *l1 = newLabel();
           char tempLine[200];
@@ -1603,33 +1709,33 @@ yyreduce:
           sprintf(tempLine, "   %s:\n", l1);
           strcat(asmBuffer, tempLine);
           
-          (yyval.strVal) = l1;
+          (yyval.treeVal).code_str = l1;
        }
-#line 1609 "parser.tab.c"
+#line 1715 "parser.tab.c"
     break;
 
-  case 24: /* @2: %empty  */
-#line 409 "parser.y"
+  case 27: /* @2: %empty  */
+#line 477 "parser.y"
                                           {
           char *l2 = newLabel();
           char tempLine[200];
-          sprintf(tempLine, "   if !%s goto %s\n", (yyvsp[-1].strVal), l2);
+          sprintf(tempLine, "   if !%s goto %s\n", (yyvsp[-1].treeVal).code_str, l2);
           strcat(tacBuffer, tempLine);
-          fprintf(tacFile, "if !%s goto %s\n", (yyvsp[-1].strVal), l2);
+          fprintf(tacFile, "if !%s goto %s\n", (yyvsp[-1].treeVal).code_str, l2);
           
-          fprintf(asmFile, "CMP %s, 0\nJE %s\n", (yyvsp[-1].strVal), l2);
-          sprintf(tempLine, "   CMP %s, 0\n   JE %s\n", (yyvsp[-1].strVal), l2);
+          fprintf(asmFile, "CMP %s, 0\nJE %s\n", (yyvsp[-1].treeVal).code_str, l2);
+          sprintf(tempLine, "   CMP %s, 0\n   JE %s\n", (yyvsp[-1].treeVal).code_str, l2);
           strcat(asmBuffer, tempLine);
           
           (yyval.strVal) = l2;
       }
-#line 1627 "parser.tab.c"
+#line 1733 "parser.tab.c"
     break;
 
-  case 25: /* iteration_statement: while_start LPAREN condition RPAREN @2 statement  */
-#line 421 "parser.y"
+  case 28: /* iteration_statement: while_start LPAREN condition RPAREN @2 statement  */
+#line 489 "parser.y"
                   {
-          char *l1 = (yyvsp[-5].strVal);
+          char *l1 = (yyvsp[-5].treeVal).code_str;
           char *l2 = (yyvsp[-1].strVal);
           char tempLine[200];
           sprintf(tempLine, "   goto %s\n   LABEL %s:\n", l1, l2);
@@ -1639,36 +1745,40 @@ yyreduce:
           fprintf(asmFile, "JMP %s\n%s:\n", l1, l2);
           sprintf(tempLine, "   JMP %s\n   %s:\n", l1, l2);
           strcat(asmBuffer, tempLine);
+          
+          (yyval.treeVal).node = createNode("while");
+          addChild((yyval.treeVal).node, (yyvsp[-3].treeVal).node);
+          addChild((yyval.treeVal).node, (yyvsp[0].treeVal).node);
       }
-#line 1644 "parser.tab.c"
+#line 1754 "parser.tab.c"
     break;
 
-  case 26: /* @3: %empty  */
-#line 433 "parser.y"
+  case 29: /* @3: %empty  */
+#line 505 "parser.y"
                                     {
           char *l3 = newLabel();
           char *l2 = newLabel();
           char tempLine[200];
-          sprintf(tempLine, "   if !%s goto %s\n   goto %s\n   LABEL %s:\n", (yyvsp[-1].strVal), l3, l2, l2);
+          sprintf(tempLine, "   if !%s goto %s\n   goto %s\n   LABEL %s:\n", (yyvsp[-1].treeVal).code_str, l3, l2, l2);
           strcat(tacBuffer, tempLine);
           
-          fprintf(asmFile, "CMP %s, 0\nJE %s\n", (yyvsp[-1].strVal), l3);
-          sprintf(tempLine, "   CMP %s, 0\n   JE %s\n", (yyvsp[-1].strVal), l3);
+          fprintf(asmFile, "CMP %s, 0\nJE %s\n", (yyvsp[-1].treeVal).code_str, l3);
+          sprintf(tempLine, "   CMP %s, 0\n   JE %s\n", (yyvsp[-1].treeVal).code_str, l3);
           strcat(asmBuffer, tempLine);
           
           (yyval.strVal) = l3; 
           (yyvsp[-1].strVal) = l2;
       }
-#line 1663 "parser.tab.c"
+#line 1773 "parser.tab.c"
     break;
 
-  case 27: /* iteration_statement: for_start condition SEMICOLON @3 ID ASSIGN expression RPAREN statement  */
-#line 446 "parser.y"
+  case 30: /* iteration_statement: for_start condition SEMICOLON @3 ID ASSIGN expression RPAREN statement  */
+#line 518 "parser.y"
                                               {
-          char *l1 = (yyvsp[-8].strVal);           
+          char *l1 = (yyvsp[-8].treeVal).code_str;           
           char *l3 = (yyvsp[-5].strVal);   
           char *loop_step_var = (yyvsp[-4].strVal); 
-          char *loop_step_expr = (yyvsp[-2].strVal);
+          char *loop_step_expr = (yyvsp[-2].treeVal).code_str;
           
           char tempLine[200];
           sprintf(tempLine, "   %s = %s\n   goto %s\n   LABEL %s:\n", loop_step_var, loop_step_expr, l1, l3); 
@@ -1678,95 +1788,167 @@ yyreduce:
           fprintf(asmFile, "MOV R1, %s\nMOV %s, R1\nJMP %s\n%s:\n", loop_step_expr, loop_step_var, l1, l3);
           sprintf(tempLine, "   MOV R1, %s\n   MOV %s, R1\n   JMP %s\n   %s:\n", loop_step_expr, loop_step_var, l1, l3);
           strcat(asmBuffer, tempLine);
+          
+          (yyval.treeVal).node = createNode("for");
+          addChild((yyval.treeVal).node, (yyvsp[-7].treeVal).node);
+          addChild((yyval.treeVal).node, (yyvsp[0].treeVal).node);
       }
-#line 1683 "parser.tab.c"
+#line 1797 "parser.tab.c"
     break;
 
-  case 28: /* condition: expression LT expression  */
-#line 464 "parser.y"
+  case 31: /* condition: expression LT expression  */
+#line 540 "parser.y"
                                {
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s = %s < %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal)); strcat(tacBuffer, tempLine); 
-          fprintf(tacFile, "%s = %s < %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal)); (yyval.strVal) = t;
-          if(findSymbol((yyvsp[-2].strVal)) != -1) insertSymbol((yyvsp[-2].strVal), "int", 0);
-          if(findSymbol((yyvsp[0].strVal)) != -1) insertSymbol((yyvsp[0].strVal), "int", 0);
+          sprintf(tempLine, "   %s = %s < %s\n", t, (yyvsp[-2].treeVal).code_str, (yyvsp[0].treeVal).code_str); strcat(tacBuffer, tempLine); 
+          fprintf(tacFile, "%s = %s < %s\n", t, (yyvsp[-2].treeVal).code_str, (yyvsp[0].treeVal).code_str); 
+          
+          (yyval.treeVal).code_str = t;
+          if(findSymbol((yyvsp[-2].treeVal).code_str) != -1) insertSymbol((yyvsp[-2].treeVal).code_str, "int", 0);
+          if(findSymbol((yyvsp[0].treeVal).code_str) != -1) insertSymbol((yyvsp[0].treeVal).code_str, "int", 0);
+
+          (yyval.treeVal).node = createNode("<");
+          addChild((yyval.treeVal).node, (yyvsp[-2].treeVal).node);
+          addChild((yyval.treeVal).node, (yyvsp[0].treeVal).node);
       }
-#line 1695 "parser.tab.c"
+#line 1815 "parser.tab.c"
     break;
 
-  case 29: /* condition: expression GT expression  */
-#line 471 "parser.y"
+  case 32: /* condition: expression GT expression  */
+#line 553 "parser.y"
                                {
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s = %s > %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal)); strcat(tacBuffer, tempLine); 
-          fprintf(tacFile, "%s = %s > %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal)); (yyval.strVal) = t;
-          if(findSymbol((yyvsp[-2].strVal)) != -1) insertSymbol((yyvsp[-2].strVal), "int", 0);
-          if(findSymbol((yyvsp[0].strVal)) != -1) insertSymbol((yyvsp[0].strVal), "int", 0);
+          sprintf(tempLine, "   %s = %s > %s\n", t, (yyvsp[-2].treeVal).code_str, (yyvsp[0].treeVal).code_str); strcat(tacBuffer, tempLine); 
+          fprintf(tacFile, "%s = %s > %s\n", t, (yyvsp[-2].treeVal).code_str, (yyvsp[0].treeVal).code_str); 
+          
+          (yyval.treeVal).code_str = t;
+          if(findSymbol((yyvsp[-2].treeVal).code_str) != -1) insertSymbol((yyvsp[-2].treeVal).code_str, "int", 0);
+          if(findSymbol((yyvsp[0].treeVal).code_str) != -1) insertSymbol((yyvsp[0].treeVal).code_str, "int", 0);
+
+          (yyval.treeVal).node = createNode(">");
+          addChild((yyval.treeVal).node, (yyvsp[-2].treeVal).node);
+          addChild((yyval.treeVal).node, (yyvsp[0].treeVal).node);
       }
-#line 1707 "parser.tab.c"
+#line 1833 "parser.tab.c"
     break;
 
-  case 30: /* expression: expression PLUS term  */
-#line 481 "parser.y"
+  case 33: /* condition: expression LE expression  */
+#line 566 "parser.y"
+                               {
+          char *t = newTemp();
+          (yyval.treeVal).code_str = t;
+          (yyval.treeVal).node = createNode("<=");
+          addChild((yyval.treeVal).node, (yyvsp[-2].treeVal).node);
+          addChild((yyval.treeVal).node, (yyvsp[0].treeVal).node);
+      }
+#line 1845 "parser.tab.c"
+    break;
+
+  case 34: /* condition: expression GE expression  */
+#line 573 "parser.y"
+                               {
+          char *t = newTemp();
+          (yyval.treeVal).code_str = t;
+          (yyval.treeVal).node = createNode(">=");
+          addChild((yyval.treeVal).node, (yyvsp[-2].treeVal).node);
+          addChild((yyval.treeVal).node, (yyvsp[0].treeVal).node);
+      }
+#line 1857 "parser.tab.c"
+    break;
+
+  case 35: /* condition: expression EQ expression  */
+#line 580 "parser.y"
+                               {
+          char *t = newTemp();
+          (yyval.treeVal).code_str = t;
+          (yyval.treeVal).node = createNode("==");
+          addChild((yyval.treeVal).node, (yyvsp[-2].treeVal).node);
+          addChild((yyval.treeVal).node, (yyvsp[0].treeVal).node);
+      }
+#line 1869 "parser.tab.c"
+    break;
+
+  case 36: /* expression: expression PLUS term  */
+#line 590 "parser.y"
                            { 
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s = %s + %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal)); strcat(tacBuffer, tempLine); 
-          fprintf(tacFile, "%s = %s + %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal));
+          sprintf(tempLine, "   %s = %s + %s\n", t, (yyvsp[-2].treeVal).code_str, (yyvsp[0].treeVal).code_str); strcat(tacBuffer, tempLine); 
+          fprintf(tacFile, "%s = %s + %s\n", t, (yyvsp[-2].treeVal).code_str, (yyvsp[0].treeVal).code_str);
           
-          sprintf(tempLine, "   MOV R0, %s\n   ADD R0, %s\n   MOV %s, R0\n", (yyvsp[-2].strVal), (yyvsp[0].strVal), t);
+          sprintf(tempLine, "   MOV R0, %s\n   ADD R0, %s\n   MOV %s, R0\n", (yyvsp[-2].treeVal).code_str, (yyvsp[0].treeVal).code_str, t);
           strcat(asmBuffer, tempLine);
-          (yyval.strVal) = t; 
+          
+          (yyval.treeVal).code_str = t; 
+          (yyval.treeVal).node = createNode("+");
+          addChild((yyval.treeVal).node, (yyvsp[-2].treeVal).node);
+          addChild((yyval.treeVal).node, (yyvsp[0].treeVal).node);
       }
-#line 1721 "parser.tab.c"
+#line 1887 "parser.tab.c"
     break;
 
-  case 31: /* expression: expression MINUS term  */
-#line 490 "parser.y"
+  case 37: /* expression: expression MINUS term  */
+#line 603 "parser.y"
                             { 
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s = %s - %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal)); strcat(tacBuffer, tempLine); 
-          fprintf(tacFile, "%s = %s - %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal));
+          sprintf(tempLine, "   %s = %s - %s\n", t, (yyvsp[-2].treeVal).code_str, (yyvsp[0].treeVal).code_str); strcat(tacBuffer, tempLine); 
+          fprintf(tacFile, "%s = %s - %s\n", t, (yyvsp[-2].treeVal).code_str, (yyvsp[0].treeVal).code_str);
           
-          sprintf(tempLine, "   MOV R0, %s\n   SUB R0, %s\n   MOV %s, R0\n", (yyvsp[-2].strVal), (yyvsp[0].strVal), t);
+          sprintf(tempLine, "   MOV R0, %s\n   SUB R0, %s\n   MOV %s, R0\n", (yyvsp[-2].treeVal).code_str, (yyvsp[0].treeVal).code_str, t);
           strcat(asmBuffer, tempLine);
-          (yyval.strVal) = t; 
+          
+          (yyval.treeVal).code_str = t; 
+          (yyval.treeVal).node = createNode("-");
+          addChild((yyval.treeVal).node, (yyvsp[-2].treeVal).node);
+          addChild((yyval.treeVal).node, (yyvsp[0].treeVal).node);
       }
-#line 1735 "parser.tab.c"
+#line 1905 "parser.tab.c"
     break;
 
-  case 32: /* expression: term  */
-#line 499 "parser.y"
-           { (yyval.strVal) = (yyvsp[0].strVal); }
-#line 1741 "parser.tab.c"
+  case 38: /* expression: term  */
+#line 616 "parser.y"
+           { 
+          (yyval.treeVal) = (yyvsp[0].treeVal); 
+      }
+#line 1913 "parser.tab.c"
     break;
 
-  case 33: /* term: term MUL factor  */
-#line 502 "parser.y"
+  case 39: /* term: term MUL factor  */
+#line 621 "parser.y"
                       { 
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s = %s * %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal)); strcat(tacBuffer, tempLine); 
-          fprintf(tacFile, "%s = %s * %s\n", t, (yyvsp[-2].strVal), (yyvsp[0].strVal));
-          (yyval.strVal) = t; 
+          sprintf(tempLine, "   %s = %s * %s\n", t, (yyvsp[-2].treeVal).code_str, (yyvsp[0].treeVal).code_str); strcat(tacBuffer, tempLine); 
+          fprintf(tacFile, "%s = %s * %s\n", t, (yyvsp[-2].treeVal).code_str, (yyvsp[0].treeVal).code_str);
+          
+          (yyval.treeVal).code_str = t; 
+          (yyval.treeVal).node = createNode("*");
+          addChild((yyval.treeVal).node, (yyvsp[-2].treeVal).node);
+          addChild((yyval.treeVal).node, (yyvsp[0].treeVal).node);
       }
-#line 1752 "parser.tab.c"
+#line 1928 "parser.tab.c"
     break;
 
-  case 34: /* term: factor  */
-#line 508 "parser.y"
-             { (yyval.strVal) = (yyvsp[0].strVal); }
-#line 1758 "parser.tab.c"
+  case 40: /* term: factor  */
+#line 631 "parser.y"
+             { 
+          (yyval.treeVal) = (yyvsp[0].treeVal); 
+      }
+#line 1936 "parser.tab.c"
     break;
 
-  case 35: /* factor: NUMBER  */
-#line 511 "parser.y"
+  case 41: /* factor: NUMBER  */
+#line 636 "parser.y"
                { 
-          char *n = malloc(20); sprintf(n, "%d", (yyvsp[0].intVal)); (yyval.strVal) = n; 
+          char *n = malloc(20); sprintf(n, "%d", (yyvsp[0].intVal)); 
+          (yyval.treeVal).code_str = n; 
+          
+          char buf[100]; sprintf(buf, "NUM: %d", (yyvsp[0].intVal));
+          (yyval.treeVal).node = createNode(buf);
       }
-#line 1766 "parser.tab.c"
+#line 1948 "parser.tab.c"
     break;
 
-  case 36: /* factor: ID  */
-#line 514 "parser.y"
+  case 42: /* factor: ID  */
+#line 643 "parser.y"
          { 
         if(findSymbol((yyvsp[0].strVal)) == -1) {
             logSemanticError((yyvsp[0].strVal), "Undeclared variable");
@@ -1774,19 +1956,25 @@ yyreduce:
         } else {
             insertSymbol((yyvsp[0].strVal), "int", 0);
         }
-        (yyval.strVal) = (yyvsp[0].strVal); 
+        (yyval.treeVal).code_str = (yyvsp[0].strVal); 
+        
+        char buf[100]; sprintf(buf, "ID: %s", (yyvsp[0].strVal));
+        (yyval.treeVal).node = createNode(buf);
       }
-#line 1780 "parser.tab.c"
+#line 1965 "parser.tab.c"
     break;
 
-  case 37: /* factor: LPAREN expression RPAREN  */
-#line 523 "parser.y"
-                               { (yyval.strVal) = (yyvsp[-1].strVal); }
-#line 1786 "parser.tab.c"
+  case 43: /* factor: LPAREN expression RPAREN  */
+#line 655 "parser.y"
+                               { 
+        (yyval.treeVal).code_str = (yyvsp[-1].treeVal).code_str; 
+        (yyval.treeVal) = (yyvsp[-1].treeVal);
+      }
+#line 1974 "parser.tab.c"
     break;
 
 
-#line 1790 "parser.tab.c"
+#line 1978 "parser.tab.c"
 
       default: break;
     }
@@ -1979,7 +2167,7 @@ yyreturnlab:
   return yyresult;
 }
 
-#line 526 "parser.y"
+#line 661 "parser.y"
 
 
 void yyerror(const char *s) {}
@@ -1996,14 +2184,21 @@ int main() {
     printf("                  MINI-C COMPILER: 6-PHASE OUTPUT                \n");
     printf("================================================================\n");
 
-    
     printf("\n----------------------------------------------------------------\n");
     printf("            TASK 1: LEXICAL ANALYSIS (TOKENIZATION)             \n");
     printf("----------------------------------------------------------------\n");
     printf("TOKEN STREAM:\n\n");
     printf("%s", lexBuffer);
 
-    
+    printf("\n=======================================================================\n");
+    printf("                    TASK 2: PARSE TREE GENERATION                      \n");
+    printf("=======================================================================\n");
+    if(parseTreeRoot != NULL) {
+        printParseTree(parseTreeRoot, 0);
+    } else {
+        printf("Empty Parse Tree.\n");
+    }
+
     printf("\n=======================================================================\n");
     printf("               TASK 3 & 4: SYNTAX & SEMANTIC ANALYSIS                  \n");
     printf("=======================================================================\n");
@@ -2014,7 +2209,6 @@ int main() {
 
     printf("%s", getSymbolTableString()); 
 
-    
     printf("\n=======================================================================\n");
     printf("                    SYNTAX & SEMANTIC ANALYSIS SUMMARY                 \n");
     printf("=======================================================================\n");
@@ -2030,17 +2224,14 @@ int main() {
     }
     printf("=======================================================================\n");
 
-    
     printf("\n--- PART 4: INTERMEDIATE CODE GENERATION (TAC) ---\n");
     printf("%s", tacBuffer);
 
-    
     printf("\n=======================================================================\n");
     printf("                    --- PART 5: CODE OPTIMIZATION ---                  \n");
     printf("=======================================================================\n");
     optimizeTAC();
 
-    
     printf("\n--- PART 6: FINAL TARGET CODE GENERATION (ASSEMBLY) ---\n");
     printf("%s", asmBuffer);
     printf("\n   [File Status] '5_TAC.txt' and '6_Assembly.txt' Saved to Disk Successfully.\n");

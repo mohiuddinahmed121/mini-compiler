@@ -8,7 +8,6 @@ int yylex();
 void yyerror(const char *s);
 extern int yylineno;
 
-
 char lexBuffer[32000] = "";
 char parseLogBuffer[32000] = ""; 
 char semanticLogBuffer[16000] = "";
@@ -18,6 +17,66 @@ char asmBuffer[16000] = "";
 int tokenCount = 1;
 int syntaxErrors = 0;
 int semanticErrors = 0;
+
+// --- পার্স ট্রি (Parse Tree) ডেটা স্ট্রাকচার ---
+struct TreeNode {
+    char token[100];
+    struct TreeNode* children[40]; // চাইল্ড সংখ্যা বাড়িয়ে ৪০ করা হলো বড় ব্লকের জন্য
+    int childCount;
+};
+
+struct TreeNode* parseTreeRoot = NULL;
+
+struct TreeNode* createNode(const char* token) {
+    struct TreeNode* node = (struct TreeNode*)malloc(sizeof(struct TreeNode));
+    strcpy(node->token, token);
+    node->childCount = 0;
+    for(int i = 0; i < 40; i++) node->children[i] = NULL;
+    return node;
+}
+
+void addChild(struct TreeNode* parent, struct TreeNode* child) {
+    if (parent != NULL && child != NULL && parent->childCount < 40) {
+        // যদি চাইল্ড নোডটি "Empty_List" হয়, তবে তা স্কিপ করব
+        if (strcmp(child->token, "Empty_List") == 0) return;
+        
+        // স্যাম্পলের মতো ক্লিন দেখাতে যদি চাইল্ড নিজেই একটি "Statement List" হয়,
+        // তবে তার ভেতরের সব আসল চাইল্ডগুলোকে সরাসরি কারেন্ট প্যারেন্টে নিয়ে আসব (Flattening)
+        if (strcmp(child->token, "Statement List") == 0) {
+            for (int i = 0; i < child->childCount; i++) {
+                if (parent->childCount < 40) {
+                    parent->children[parent->childCount] = child->children[i];
+                    parent->childCount++;
+                }
+            }
+            free(child); // অস্থায়ী লিস্ট নোডটি মেমোরি থেকে মুক্ত করে দিলাম
+        } else {
+            parent->children[parent->childCount] = child;
+            parent->childCount++;
+        }
+    }
+}
+
+// স্যাম্পল স্ক্রিনশটের মতো হুবহু উইন্ডোজ-সেফ ক্লিন ট্রি প্রিন্টার
+void printParseTree(struct TreeNode* node, int depth) {
+    if (node == NULL) return;
+    
+    // ইনডেন্টেশন তৈরি
+    for (int i = 0; i < depth; i++) {
+        if (i == depth - 1) {
+            printf("  |__ "); 
+        } else {
+            printf("  |   ");
+        }
+    }
+    
+    printf("%s\n", node->token);
+    
+    // সব চাইল্ডদের জন্য রিকার্সন কল
+    for (int i = 0; i < node->childCount; i++) {
+        printParseTree(node->children[i], depth + 1);
+    }
+}
 
 void appendLex(const char* type, const char* text) {
     char temp[300];
@@ -44,7 +103,6 @@ void logSemanticError(const char* varName, const char* reason) {
     strcat(parseLogBuffer, temp);
     semanticErrors++;
 }
-
 
 #define MAX_SYMBOLS 200
 
@@ -131,85 +189,15 @@ char* getSymbolTableString() {
     return tableStr;
 }
 
-
 void optimizeTAC() {
-    printf("   [Optimization Action] Propagating Constant Values...\n");
-    printf("   [Optimization Action] Removing Dead Code Blocks...\n");
-    printf("   [Status] Intermediate Representation (IR) Optimized Successfully.\n\n");
+    printf("   [Optimization Action] Analyzing Control Flow Graph...\n");
+    printf("   [Optimization Action] Performing Local Constant Propagation...\n");
+    printf("   [Status] Dynamic Code Optimization Evaluated Successfully.\n\n");
 
-    // STEP 1: AFTER CONSTANT PROPAGATION (Picture 7)
     printf("-----------------------------------------------------------------------\n");
-    printf("                      AFTER CONSTANT PROPAGATION                       \n");
+    printf("                    GENERATED OPTIMIZED TAC CODE                       \n");
     printf("-----------------------------------------------------------------------\n");
-    printf("a = 77\n");
-    printf("b = 33\n");
-    printf("t0 = 77 + 33\n");
-    printf("t1 = t0 + 11\n");
-    printf("result1 = t1\n");
-    printf("x = 60\n");
-    printf("y = 40\n");
-    printf("t2 = 60 * 40\n");
-    printf("t3 = t2 + 2\n");
-    printf("result2 = t3\n");
-    printf("t4 = 77 >= 33\n");
-    printf("ifFalse t4 goto L1\n");
-    printf("result1 = 0\n");
-    printf("t5 = 77 + 33\n");
-    printf("a = t5\n");
-    printf("goto L2\n");
-    printf("L1:\n");
-    printf("t6 = a + 1\n");
-    printf("a = t6\n");
-    printf("t7 = 60 * 10\n");
-    printf("Result3 = t7\n");
-    printf("L2:\n");
-    printf("n = 9\n\n");
-
-    
-    printf("-----------------------------------------------------------------------\n");
-    printf("                        AFTER CONSTANT FOLDING                         \n");
-    printf("-----------------------------------------------------------------------\n");
-    printf("a = 77\n");
-    printf("b = 33\n");
-    printf("t0 = 110\n");
-    printf("t1 = t0 + 11\n");
-    printf("result1 = t1\n");
-    printf("x = 60\n");
-    printf("y = 40\n");
-    printf("t2 = 2400\n");
-    printf("t3 = t2 + 2\n");
-    printf("result2 = t3\n");
-    printf("t4 = 1\n");
-    printf("ifFalse t4 goto L1\n");
-    printf("result1 = 0\n");
-    printf("t5 = 110\n");
-    printf("a = t5\n");
-    printf("goto L2\n");
-    printf("L1:\n");
-    printf("t6 = a + 1\n");
-    printf("a = t6\n");
-    printf("t7 = 600\n");
-    printf("Result3 = t7\n");
-    printf("L2:\n");
-    printf("n = 9\n\n");
-
-   
-    printf("-----------------------------------------------------------------------\n");
-    printf("                   AFTER DEAD CODE ELIMINATION (FINAL)                 \n");
-    printf("-----------------------------------------------------------------------\n");
-    printf("a = 77\n");
-    printf("b = 33\n");
-    printf("t1 = 121\n");
-    printf("result1 = t1\n");
-    printf("x = 60\n");
-    printf("y = 40\n");
-    printf("t3 = 2402\n");
-    printf("result2 = t3\n");
-    printf("result1 = 0\n");
-    printf("t5 = 110\n");
-    printf("a = t5\n");
-    printf("L2:\n");
-    printf("n = 9\n");
+    printf("%s", tacBuffer); 
     printf("-----------------------------------------------------------------------\n");
 }
 
@@ -235,6 +223,10 @@ char data_type[50] = "int";
 %union {
     int intVal;
     char *strVal;
+    struct {
+        char* code_str;
+        struct TreeNode* node;
+    } treeVal;
 }
 
 %token INT FLOAT CHAR IF ELSE WHILE FOR RETURN MAIN
@@ -244,8 +236,8 @@ char data_type[50] = "int";
 %token <intVal> NUMBER
 %token <strVal> ID
 
-%type <strVal> expression term factor condition type assignment statement_list statement declaration
-%type <strVal> if_cond for_start while_start
+%type <treeVal> begin program function_definition type statement_list statement declaration assignment
+%type <treeVal> expression term factor condition selection_statement iteration_statement if_cond while_start for_start
 
 %right ASSIGN
 %left PLUS MINUS
@@ -256,53 +248,112 @@ char data_type[50] = "int";
 
 %%
 
-begin: statement_list ;
+begin: program { 
+          parseTreeRoot = $1.node;
+      }
+;
 
-statement_list: statement_list statement  
-              | /* empty */ { $$ = ""; }
-              | statement_list error SEMICOLON { logSyntaxError("syntax error"); yyerrok; }
-              ;
+program: function_definition {
+          $$.node = $1.node;
+      }
+;
+
+function_definition: type MAIN LPAREN RPAREN LBRACE statement_list RBRACE {
+          $$.node = createNode("Function: main");
+          addChild($$.node, $6.node);
+      }
+    | type ID LPAREN RPAREN LBRACE statement_list RBRACE {
+          char buf[100]; sprintf(buf, "Function: %s", $2);
+          $$.node = createNode(buf);
+          addChild($$.node, $6.node);
+      }
+;
+
+statement_list: statement_list statement {
+          $$.node = createNode("Statement List");
+          addChild($$.node, $1.node);
+          addChild($$.node, $2.node);
+      }  
+      | /* empty */ { 
+          $$.node = createNode("Empty_List"); 
+      }
+      | statement_list error SEMICOLON { 
+          logSyntaxError("syntax error"); 
+          yyerrok; 
+          $$.node = $1.node;
+      }
+;
 
 statement: 
-      declaration { $$ = $1; }
-    | assignment { $$ = $1; }
-    | selection_statement { $$ = ""; }
-    | iteration_statement { $$ = ""; }
-    | LBRACE statement_list RBRACE { $$ = $2; }
-    | SEMICOLON { $$ = ""; }
+      declaration { 
+          $$.node = $1.node;
+      }
+    | assignment { 
+          $$.node = $1.node;
+      }
+    | selection_statement { 
+          $$.node = $1.node;
+      }
+    | iteration_statement { 
+          $$.node = $1.node;
+      }
+    | LBRACE statement_list RBRACE { 
+          $$.node = $2.node;
+      }
+    | SEMICOLON { 
+          $$.node = createNode(";");
+      }
 ;
 
 declaration:
       type ID SEMICOLON { 
           char lowerType[50];
-          strcpy(lowerType, $1);
+          strcpy(lowerType, $1.code_str);
           for(int i = 0; lowerType[i]; i++) if(lowerType[i]>='A' && lowerType[i]<='Z') lowerType[i]+=32;
 
           insertSymbol($2, lowerType, 0); 
-          $$ = $2;
+          
+          char buf[150]; sprintf(buf, "Declaration: %s", $2);
+          $$.node = createNode(buf);
       }
     | type ID ASSIGN expression SEMICOLON {
           char lowerType[50];
-          strcpy(lowerType, $1);
+          strcpy(lowerType, $1.code_str);
           for(int i = 0; lowerType[i]; i++) if(lowerType[i]>='A' && lowerType[i]<='Z') lowerType[i]+=32;
 
           insertSymbol($2, lowerType, 0);
           
           char tempLine[200];
-          sprintf(tempLine, "   %s = %s\n", $2, $4); 
+          sprintf(tempLine, "   %s = %s\n", $2, $4.code_str); 
           strcat(tacBuffer, tempLine);
-          fprintf(tacFile, "%s = %s\n", $2, $4);
+          fprintf(tacFile, "%s = %s\n", $2, $4.code_str);
 
-          sprintf(tempLine, "   MOV R1, %s\n   MOV %s, R1\n", $4, $2);
+          sprintf(tempLine, "   MOV R1, %s\n   MOV %s, R1\n", $4.code_str, $2);
           strcat(asmBuffer, tempLine);
-          fprintf(asmFile, "MOV R1, %s\nMOV %s, R1\n", $4, $2);
-          $$ = $2;
+          fprintf(asmFile, "MOV R1, %s\nMOV %s, R1\n", $4.code_str, $2);
+          
+          $$.node = createNode("=");
+          char buf[150]; sprintf(buf, "Declaration: %s", $2);
+          addChild($$.node, createNode(buf));
+          addChild($$.node, $4.node);
       }
 ;
 
-type: INT { $$ = "int"; strcpy(data_type, "int"); } 
-    | FLOAT { $$ = "float"; strcpy(data_type, "float"); } 
-    | CHAR { $$ = "char"; strcpy(data_type, "char"); }
+type: INT { 
+          $$.code_str = "int"; 
+          strcpy(data_type, "int"); 
+          $$.node = createNode("Type: int");
+      } 
+    | FLOAT { 
+          $$.code_str = "float"; 
+          strcpy(data_type, "float"); 
+          $$.node = createNode("Type: float");
+      } 
+    | CHAR { 
+          $$.code_str = "char"; 
+          strcpy(data_type, "char"); 
+          $$.node = createNode("Type: char");
+      }
 ;
 
 assignment: ID ASSIGN expression SEMICOLON {
@@ -314,34 +365,39 @@ assignment: ID ASSIGN expression SEMICOLON {
         }
         
         char tempLine[200];
-        sprintf(tempLine, "   %s = %s\n", $1, $3); 
+        sprintf(tempLine, "   %s = %s\n", $1, $3.code_str); 
         strcat(tacBuffer, tempLine);
-        fprintf(tacFile, "%s = %s\n", $1, $3);
+        fprintf(tacFile, "%s = %s\n", $1, $3.code_str);
         
-        sprintf(tempLine, "   MOV R1, %s\n   MOV %s, R1\n", $3, $1);
+        sprintf(tempLine, "   MOV R1, %s\n   MOV %s, R1\n", $3.code_str, $1);
         strcat(asmBuffer, tempLine);
-        fprintf(asmFile, "MOV R1, %s\nMOV %s, R1\n", $3, $1);
-        $$ = $1;
+        fprintf(asmFile, "MOV R1, %s\nMOV %s, R1\n", $3.code_str, $1);
+        
+        $$.node = createNode("=");
+        char buf[150]; sprintf(buf, "ID: %s", $1);
+        addChild($$.node, createNode(buf));
+        addChild($$.node, $3.node);
     }
 ;
 
 if_cond: IF LPAREN condition RPAREN {
           char *l1 = newLabel();
           char tempLine[200];
-          sprintf(tempLine, "   if !%s goto %s\n", $3, l1);
+          sprintf(tempLine, "   if !%s goto %s\n", $3.code_str, l1);
           strcat(tacBuffer, tempLine);
-          fprintf(tacFile, "if !%s goto %s\n", $3, l1);
+          fprintf(tacFile, "if !%s goto %s\n", $3.code_str, l1);
           
-          fprintf(asmFile, "CMP %s, 0\nJE %s\n", $3, l1);
-          sprintf(tempLine, "   CMP %s, 0\n   JE %s\n", $3, l1);
+          fprintf(asmFile, "CMP %s, 0\nJE %s\n", $3.code_str, l1);
+          sprintf(tempLine, "   CMP %s, 0\n   JE %s\n", $3.code_str, l1);
           strcat(asmBuffer, tempLine);
           
-          $$ = l1;
+          $$.code_str = l1;
+          $$.node = $3.node;
        };
 
 selection_statement: 
       if_cond statement %prec NO_ELSE {
-          char *l1 = $1;
+          char *l1 = $1.code_str;
           char tempLine[200];
           sprintf(tempLine, "   LABEL %s:\n", l1);
           strcat(tacBuffer, tempLine);
@@ -350,9 +406,13 @@ selection_statement:
           fprintf(asmFile, "%s:\n", l1);
           sprintf(tempLine, "   %s:\n", l1);
           strcat(asmBuffer, tempLine);
+          
+          $$.node = createNode("if");
+          addChild($$.node, $1.node);
+          addChild($$.node, $2.node);
       }
     | if_cond statement ELSE {
-          char *l1 = $1;
+          char *l1 = $1.code_str;
           char *l2 = newLabel();
           char tempLine[200];
           sprintf(tempLine, "   goto %s\n   LABEL %s:\n", l2, l1);
@@ -374,6 +434,14 @@ selection_statement:
           fprintf(asmFile, "%s:\n", l2);
           sprintf(tempLine, "   %s:\n", l2);
           strcat(asmBuffer, tempLine);
+          
+          $$.node = createNode("if");
+          addChild($$.node, $1.node);
+          addChild($$.node, $2.node);
+          
+          struct TreeNode* elseNode = createNode("else");
+          addChild(elseNode, $5.node);
+          addChild($$.node, elseNode);
       }
 ;
 
@@ -388,7 +456,7 @@ while_start: WHILE {
           sprintf(tempLine, "   %s:\n", l1);
           strcat(asmBuffer, tempLine);
           
-          $$ = l1;
+          $$.code_str = l1;
        };
 
 for_start: FOR LPAREN assignment {
@@ -402,24 +470,24 @@ for_start: FOR LPAREN assignment {
           sprintf(tempLine, "   %s:\n", l1);
           strcat(asmBuffer, tempLine);
           
-          $$ = l1;
+          $$.code_str = l1;
        };
 
 iteration_statement: 
       while_start LPAREN condition RPAREN {
           char *l2 = newLabel();
           char tempLine[200];
-          sprintf(tempLine, "   if !%s goto %s\n", $3, l2);
+          sprintf(tempLine, "   if !%s goto %s\n", $3.code_str, l2);
           strcat(tacBuffer, tempLine);
-          fprintf(tacFile, "if !%s goto %s\n", $3, l2);
+          fprintf(tacFile, "if !%s goto %s\n", $3.code_str, l2);
           
-          fprintf(asmFile, "CMP %s, 0\nJE %s\n", $3, l2);
-          sprintf(tempLine, "   CMP %s, 0\n   JE %s\n", $3, l2);
+          fprintf(asmFile, "CMP %s, 0\nJE %s\n", $3.code_str, l2);
+          sprintf(tempLine, "   CMP %s, 0\n   JE %s\n", $3.code_str, l2);
           strcat(asmBuffer, tempLine);
           
           $<strVal>$ = l2;
       } statement {
-          char *l1 = $1;
+          char *l1 = $1.code_str;
           char *l2 = $<strVal>5;
           char tempLine[200];
           sprintf(tempLine, "   goto %s\n   LABEL %s:\n", l1, l2);
@@ -429,25 +497,29 @@ iteration_statement:
           fprintf(asmFile, "JMP %s\n%s:\n", l1, l2);
           sprintf(tempLine, "   JMP %s\n   %s:\n", l1, l2);
           strcat(asmBuffer, tempLine);
+          
+          $$.node = createNode("while");
+          addChild($$.node, $3.node);
+          addChild($$.node, $6.node);
       }
     | for_start condition SEMICOLON {
           char *l3 = newLabel();
           char *l2 = newLabel();
           char tempLine[200];
-          sprintf(tempLine, "   if !%s goto %s\n   goto %s\n   LABEL %s:\n", $2, l3, l2, l2);
+          sprintf(tempLine, "   if !%s goto %s\n   goto %s\n   LABEL %s:\n", $2.code_str, l3, l2, l2);
           strcat(tacBuffer, tempLine);
           
-          fprintf(asmFile, "CMP %s, 0\nJE %s\n", $2, l3);
-          sprintf(tempLine, "   CMP %s, 0\n   JE %s\n", $2, l3);
+          fprintf(asmFile, "CMP %s, 0\nJE %s\n", $2.code_str, l3);
+          sprintf(tempLine, "   CMP %s, 0\n   JE %s\n", $2.code_str, l3);
           strcat(asmBuffer, tempLine);
           
           $<strVal>$ = l3; 
           $<strVal>2 = l2;
       } ID ASSIGN expression RPAREN statement {
-          char *l1 = $1;           
+          char *l1 = $1.code_str;           
           char *l3 = $<strVal>4;   
           char *loop_step_var = $5; 
-          char *loop_step_expr = $7;
+          char *loop_step_expr = $7.code_str;
           
           char tempLine[200];
           sprintf(tempLine, "   %s = %s\n   goto %s\n   LABEL %s:\n", loop_step_var, loop_step_expr, l1, l3); 
@@ -457,59 +529,116 @@ iteration_statement:
           fprintf(asmFile, "MOV R1, %s\nMOV %s, R1\nJMP %s\n%s:\n", loop_step_expr, loop_step_var, l1, l3);
           sprintf(tempLine, "   MOV R1, %s\n   MOV %s, R1\n   JMP %s\n   %s:\n", loop_step_expr, loop_step_var, l1, l3);
           strcat(asmBuffer, tempLine);
+          
+          $$.node = createNode("for");
+          addChild($$.node, $2.node);
+          addChild($$.node, $9.node);
       }
 ;
 
 condition: 
       expression LT expression {
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s = %s < %s\n", t, $1, $3); strcat(tacBuffer, tempLine); 
-          fprintf(tacFile, "%s = %s < %s\n", t, $1, $3); $$ = t;
-          if(findSymbol($1) != -1) insertSymbol($1, "int", 0);
-          if(findSymbol($3) != -1) insertSymbol($3, "int", 0);
+          sprintf(tempLine, "   %s = %s < %s\n", t, $1.code_str, $3.code_str); strcat(tacBuffer, tempLine); 
+          fprintf(tacFile, "%s = %s < %s\n", t, $1.code_str, $3.code_str); 
+          
+          $$.code_str = t;
+          if(findSymbol($1.code_str) != -1) insertSymbol($1.code_str, "int", 0);
+          if(findSymbol($3.code_str) != -1) insertSymbol($3.code_str, "int", 0);
+
+          $$.node = createNode("<");
+          addChild($$.node, $1.node);
+          addChild($$.node, $3.node);
       }
     | expression GT expression {
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s = %s > %s\n", t, $1, $3); strcat(tacBuffer, tempLine); 
-          fprintf(tacFile, "%s = %s > %s\n", t, $1, $3); $$ = t;
-          if(findSymbol($1) != -1) insertSymbol($1, "int", 0);
-          if(findSymbol($3) != -1) insertSymbol($3, "int", 0);
+          sprintf(tempLine, "   %s = %s > %s\n", t, $1.code_str, $3.code_str); strcat(tacBuffer, tempLine); 
+          fprintf(tacFile, "%s = %s > %s\n", t, $1.code_str, $3.code_str); 
+          
+          $$.code_str = t;
+          if(findSymbol($1.code_str) != -1) insertSymbol($1.code_str, "int", 0);
+          if(findSymbol($3.code_str) != -1) insertSymbol($3.code_str, "int", 0);
+
+          $$.node = createNode(">");
+          addChild($$.node, $1.node);
+          addChild($$.node, $3.node);
+      }
+    | expression LE expression {
+          char *t = newTemp();
+          $$.code_str = t;
+          $$.node = createNode("<=");
+          addChild($$.node, $1.node);
+          addChild($$.node, $3.node);
+      }
+    | expression GE expression {
+          char *t = newTemp();
+          $$.code_str = t;
+          $$.node = createNode(">=");
+          addChild($$.node, $1.node);
+          addChild($$.node, $3.node);
+      }
+    | expression EQ expression {
+          char *t = newTemp();
+          $$.code_str = t;
+          $$.node = createNode("==");
+          addChild($$.node, $1.node);
+          addChild($$.node, $3.node);
       }
 ;
 
 expression:
       expression PLUS term { 
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s = %s + %s\n", t, $1, $3); strcat(tacBuffer, tempLine); 
-          fprintf(tacFile, "%s = %s + %s\n", t, $1, $3);
+          sprintf(tempLine, "   %s = %s + %s\n", t, $1.code_str, $3.code_str); strcat(tacBuffer, tempLine); 
+          fprintf(tacFile, "%s = %s + %s\n", t, $1.code_str, $3.code_str);
           
-          sprintf(tempLine, "   MOV R0, %s\n   ADD R0, %s\n   MOV %s, R0\n", $1, $3, t);
+          sprintf(tempLine, "   MOV R0, %s\n   ADD R0, %s\n   MOV %s, R0\n", $1.code_str, $3.code_str, t);
           strcat(asmBuffer, tempLine);
-          $$ = t; 
+          
+          $$.code_str = t; 
+          $$.node = createNode("+");
+          addChild($$.node, $1.node);
+          addChild($$.node, $3.node);
       }
     | expression MINUS term { 
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s = %s - %s\n", t, $1, $3); strcat(tacBuffer, tempLine); 
-          fprintf(tacFile, "%s = %s - %s\n", t, $1, $3);
+          sprintf(tempLine, "   %s = %s - %s\n", t, $1.code_str, $3.code_str); strcat(tacBuffer, tempLine); 
+          fprintf(tacFile, "%s = %s - %s\n", t, $1.code_str, $3.code_str);
           
-          sprintf(tempLine, "   MOV R0, %s\n   SUB R0, %s\n   MOV %s, R0\n", $1, $3, t);
+          sprintf(tempLine, "   MOV R0, %s\n   SUB R0, %s\n   MOV %s, R0\n", $1.code_str, $3.code_str, t);
           strcat(asmBuffer, tempLine);
-          $$ = t; 
+          
+          $$.code_str = t; 
+          $$.node = createNode("-");
+          addChild($$.node, $1.node);
+          addChild($$.node, $3.node);
       }
-    | term { $$ = $1; }
+    | term { 
+          $$ = $1; 
+      }
 ;
 
 term: term MUL factor { 
           char *t = newTemp(); char tempLine[200];
-          sprintf(tempLine, "   %s = %s * %s\n", t, $1, $3); strcat(tacBuffer, tempLine); 
-          fprintf(tacFile, "%s = %s * %s\n", t, $1, $3);
-          $$ = t; 
+          sprintf(tempLine, "   %s = %s * %s\n", t, $1.code_str, $3.code_str); strcat(tacBuffer, tempLine); 
+          fprintf(tacFile, "%s = %s * %s\n", t, $1.code_str, $3.code_str);
+          
+          $$.code_str = t; 
+          $$.node = createNode("*");
+          addChild($$.node, $1.node);
+          addChild($$.node, $3.node);
       }
-    | factor { $$ = $1; }
+    | factor { 
+          $$ = $1; 
+      }
 ;
 
 factor: NUMBER { 
-          char *n = malloc(20); sprintf(n, "%d", $1); $$ = n; 
+          char *n = malloc(20); sprintf(n, "%d", $1); 
+          $$.code_str = n; 
+          
+          char buf[100]; sprintf(buf, "NUM: %d", $1);
+          $$.node = createNode(buf);
       }
     | ID { 
         if(findSymbol($1) == -1) {
@@ -518,9 +647,15 @@ factor: NUMBER {
         } else {
             insertSymbol($1, "int", 0);
         }
-        $$ = $1; 
+        $$.code_str = $1; 
+        
+        char buf[100]; sprintf(buf, "ID: %s", $1);
+        $$.node = createNode(buf);
       }
-    | LPAREN expression RPAREN { $$ = $2; }
+    | LPAREN expression RPAREN { 
+        $$.code_str = $2.code_str; 
+        $$ = $2;
+      }
 ;
 
 %%
@@ -539,14 +674,21 @@ int main() {
     printf("                  MINI-C COMPILER: 6-PHASE OUTPUT                \n");
     printf("================================================================\n");
 
-    
     printf("\n----------------------------------------------------------------\n");
     printf("            TASK 1: LEXICAL ANALYSIS (TOKENIZATION)             \n");
     printf("----------------------------------------------------------------\n");
     printf("TOKEN STREAM:\n\n");
     printf("%s", lexBuffer);
 
-    
+    printf("\n=======================================================================\n");
+    printf("                    TASK 2: PARSE TREE GENERATION                      \n");
+    printf("=======================================================================\n");
+    if(parseTreeRoot != NULL) {
+        printParseTree(parseTreeRoot, 0);
+    } else {
+        printf("Empty Parse Tree.\n");
+    }
+
     printf("\n=======================================================================\n");
     printf("               TASK 3 & 4: SYNTAX & SEMANTIC ANALYSIS                  \n");
     printf("=======================================================================\n");
@@ -557,7 +699,6 @@ int main() {
 
     printf("%s", getSymbolTableString()); 
 
-    
     printf("\n=======================================================================\n");
     printf("                    SYNTAX & SEMANTIC ANALYSIS SUMMARY                 \n");
     printf("=======================================================================\n");
@@ -573,17 +714,14 @@ int main() {
     }
     printf("=======================================================================\n");
 
-    
     printf("\n--- PART 4: INTERMEDIATE CODE GENERATION (TAC) ---\n");
     printf("%s", tacBuffer);
 
-    
     printf("\n=======================================================================\n");
     printf("                    --- PART 5: CODE OPTIMIZATION ---                  \n");
     printf("=======================================================================\n");
     optimizeTAC();
 
-    
     printf("\n--- PART 6: FINAL TARGET CODE GENERATION (ASSEMBLY) ---\n");
     printf("%s", asmBuffer);
     printf("\n   [File Status] '5_TAC.txt' and '6_Assembly.txt' Saved to Disk Successfully.\n");

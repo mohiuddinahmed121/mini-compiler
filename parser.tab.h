@@ -92,12 +92,16 @@ extern int yydebug;
 #if ! defined YYSTYPE && ! defined YYSTYPE_IS_DECLARED
 union YYSTYPE
 {
-#line 235 "parser.y"
+#line 223 "parser.y"
 
     int intVal;
     char *strVal;
+    struct {
+        char* code_str;
+        struct TreeNode* node;
+    } treeVal;
 
-#line 101 "parser.tab.h"
+#line 105 "parser.tab.h"
 
 };
 typedef union YYSTYPE YYSTYPE;

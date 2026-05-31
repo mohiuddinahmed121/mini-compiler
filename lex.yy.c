@@ -822,141 +822,153 @@ YY_RULE_SETUP
 case 3:
 YY_RULE_SETUP
 #line 23 "lexer.l"
-{ appendLex("KEYWORD", yytext); return INT; }
+{ 
+                        appendLex("KEYWORD", yytext); 
+                        yylval.treeVal.code_str = strdup(yytext);
+                        return INT; 
+                    }
 	YY_BREAK
 case 4:
 YY_RULE_SETUP
-#line 24 "lexer.l"
-{ appendLex("KEYWORD", yytext); return FLOAT; }
+#line 28 "lexer.l"
+{ 
+                        appendLex("KEYWORD", yytext); 
+                        yylval.treeVal.code_str = strdup(yytext);
+                        return FLOAT; 
+                    }
 	YY_BREAK
 case 5:
 YY_RULE_SETUP
-#line 25 "lexer.l"
-{ appendLex("KEYWORD", yytext); return CHAR; }
+#line 33 "lexer.l"
+{ 
+                        appendLex("KEYWORD", yytext); 
+                        yylval.treeVal.code_str = strdup(yytext);
+                        return CHAR; 
+                    }
 	YY_BREAK
 case 6:
 YY_RULE_SETUP
-#line 26 "lexer.l"
+#line 38 "lexer.l"
 { appendLex("KEYWORD", yytext); return IF; }
 	YY_BREAK
 case 7:
 YY_RULE_SETUP
-#line 27 "lexer.l"
+#line 39 "lexer.l"
 { appendLex("KEYWORD", yytext); return ELSE; }
 	YY_BREAK
 case 8:
 YY_RULE_SETUP
-#line 28 "lexer.l"
+#line 40 "lexer.l"
 { appendLex("KEYWORD", yytext); return WHILE; }
 	YY_BREAK
 case 9:
 YY_RULE_SETUP
-#line 29 "lexer.l"
+#line 41 "lexer.l"
 { appendLex("KEYWORD", yytext); return FOR; }
 	YY_BREAK
 case 10:
 YY_RULE_SETUP
-#line 30 "lexer.l"
+#line 42 "lexer.l"
 { appendLex("KEYWORD", yytext); return RETURN; }
 	YY_BREAK
 case 11:
 YY_RULE_SETUP
-#line 31 "lexer.l"
+#line 43 "lexer.l"
 { appendLex("KEYWORD", yytext); return MAIN; }
 	YY_BREAK
 case 12:
 YY_RULE_SETUP
-#line 33 "lexer.l"
+#line 45 "lexer.l"
 { appendLex("ASSIGN", yytext); return ASSIGN; }
 	YY_BREAK
 case 13:
 YY_RULE_SETUP
-#line 34 "lexer.l"
+#line 46 "lexer.l"
 { appendLex("OPERATOR", yytext); return PLUS; }
 	YY_BREAK
 case 14:
 YY_RULE_SETUP
-#line 35 "lexer.l"
+#line 47 "lexer.l"
 { appendLex("OPERATOR", yytext); return MINUS; }
 	YY_BREAK
 case 15:
 YY_RULE_SETUP
-#line 36 "lexer.l"
+#line 48 "lexer.l"
 { appendLex("OPERATOR", yytext); return MUL; }
 	YY_BREAK
 case 16:
 YY_RULE_SETUP
-#line 37 "lexer.l"
+#line 49 "lexer.l"
 { appendLex("OPERATOR", yytext); return DIV; }
 	YY_BREAK
 case 17:
 YY_RULE_SETUP
-#line 38 "lexer.l"
+#line 50 "lexer.l"
 { appendLex("OPERATOR", yytext); return MOD; }
 	YY_BREAK
 case 18:
 YY_RULE_SETUP
-#line 40 "lexer.l"
+#line 52 "lexer.l"
 { appendLex("RELOP", yytext); return GT; }
 	YY_BREAK
 case 19:
 YY_RULE_SETUP
-#line 41 "lexer.l"
+#line 53 "lexer.l"
 { appendLex("RELOP", yytext); return LT; }
 	YY_BREAK
 case 20:
 YY_RULE_SETUP
-#line 42 "lexer.l"
+#line 54 "lexer.l"
 { appendLex("RELOP", yytext); return GE; }
 	YY_BREAK
 case 21:
 YY_RULE_SETUP
-#line 43 "lexer.l"
+#line 55 "lexer.l"
 { appendLex("RELOP", yytext); return LE; }
 	YY_BREAK
 case 22:
 YY_RULE_SETUP
-#line 44 "lexer.l"
+#line 56 "lexer.l"
 { appendLex("RELOP", yytext); return EQ; }
 	YY_BREAK
 case 23:
 YY_RULE_SETUP
-#line 45 "lexer.l"
+#line 57 "lexer.l"
 { appendLex("RELOP", yytext); return NE; }
 	YY_BREAK
 case 24:
 YY_RULE_SETUP
-#line 47 "lexer.l"
+#line 59 "lexer.l"
 { appendLex("SEMICOLON", yytext); return SEMICOLON; }
 	YY_BREAK
 case 25:
 YY_RULE_SETUP
-#line 48 "lexer.l"
+#line 60 "lexer.l"
 { appendLex("COMMA", yytext); return COMMA; }
 	YY_BREAK
 case 26:
 YY_RULE_SETUP
-#line 49 "lexer.l"
+#line 61 "lexer.l"
 { appendLex("LPAREN", yytext); return LPAREN; }
 	YY_BREAK
 case 27:
 YY_RULE_SETUP
-#line 50 "lexer.l"
+#line 62 "lexer.l"
 { appendLex("RPAREN", yytext); return RPAREN; }
 	YY_BREAK
 case 28:
 YY_RULE_SETUP
-#line 51 "lexer.l"
+#line 63 "lexer.l"
 { appendLex("LBRACE", yytext); return LBRACE; }
 	YY_BREAK
 case 29:
 YY_RULE_SETUP
-#line 52 "lexer.l"
+#line 64 "lexer.l"
 { appendLex("RBRACE", yytext); return RBRACE; }
 	YY_BREAK
 case 30:
 YY_RULE_SETUP
-#line 54 "lexer.l"
+#line 66 "lexer.l"
 { 
                         yylval.intVal = atoi(yytext); 
                         appendLex("NUMBER", yytext); 
@@ -965,7 +977,7 @@ YY_RULE_SETUP
 	YY_BREAK
 case 31:
 YY_RULE_SETUP
-#line 60 "lexer.l"
+#line 72 "lexer.l"
 { 
                         yylval.strVal = strdup(yytext); 
                         appendLex("IDENTIFIER", yytext); 
@@ -974,26 +986,26 @@ YY_RULE_SETUP
 	YY_BREAK
 case 32:
 YY_RULE_SETUP
-#line 66 "lexer.l"
+#line 78 "lexer.l"
 ; 
 	YY_BREAK
 case 33:
 /* rule 33 can match eol */
 YY_RULE_SETUP
-#line 67 "lexer.l"
+#line 79 "lexer.l"
 ; 
 	YY_BREAK
 case 34:
 YY_RULE_SETUP
-#line 69 "lexer.l"
+#line 81 "lexer.l"
 { printf("LEXICAL ERROR at line %d : Invalid token %s\n", yylineno, yytext); }
 	YY_BREAK
 case 35:
 YY_RULE_SETUP
-#line 71 "lexer.l"
+#line 83 "lexer.l"
 ECHO;
 	YY_BREAK
-#line 996 "lex.yy.c"
+#line 1008 "lex.yy.c"
 case YY_STATE_EOF(INITIAL):
 	yyterminate();
 
@@ -2010,5 +2022,5 @@ void yyfree (void * ptr )
 
 #define YYTABLES_NAME "yytables"
 
-#line 71 "lexer.l"
+#line 83 "lexer.l"
 

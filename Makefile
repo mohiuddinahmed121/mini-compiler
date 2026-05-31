@@ -1,41 +1,20 @@
-# =========================================
-# MINI COMPILER MAKEFILE
-# Flex + Bison + GCC
-# =========================================
-
 CC = gcc
 FLEX = flex
 BISON = bison
-
+SHELL := powershell.exe
 TARGET = compiler.exe
 
-SRC = lex.yy.c parser.tab.c symboltable.c tac.c assembly.c
-
-# =========================================
-# Default Target
-# =========================================
+SRC = lex.yy.c parser.tab.c
 
 all: build
-
-# =========================================
-# Build Compiler
-# =========================================
 
 build:
 	$(FLEX) lexer.l
 	$(BISON) -d parser.y
 	$(CC) $(SRC) -o $(TARGET)
 
-# =========================================
-# Run Compiler
-# =========================================
-
 run:
-	.\$(TARGET) < input.txt
-
-# =========================================
-# Clean Generated Files
-# =========================================
+	./$(TARGET) < input.txt
 
 clean:
 	del /Q lex.yy.c
