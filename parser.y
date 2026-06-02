@@ -18,10 +18,10 @@ int tokenCount = 1;
 int syntaxErrors = 0;
 int semanticErrors = 0;
 
-// --- পার্স ট্রি (Parse Tree) ডেটা স্ট্রাকচার ---
+
 struct TreeNode {
     char token[100];
-    struct TreeNode* children[40]; // চাইল্ড সংখ্যা বাড়িয়ে ৪০ করা হলো বড় ব্লকের জন্য
+    struct TreeNode* children[40]; 
     int childCount;
 };
 
@@ -37,11 +37,10 @@ struct TreeNode* createNode(const char* token) {
 
 void addChild(struct TreeNode* parent, struct TreeNode* child) {
     if (parent != NULL && child != NULL && parent->childCount < 40) {
-        // যদি চাইল্ড নোডটি "Empty_List" হয়, তবে তা স্কিপ করব
+        
         if (strcmp(child->token, "Empty_List") == 0) return;
         
-        // স্যাম্পলের মতো ক্লিন দেখাতে যদি চাইল্ড নিজেই একটি "Statement List" হয়,
-        // তবে তার ভেতরের সব আসল চাইল্ডগুলোকে সরাসরি কারেন্ট প্যারেন্টে নিয়ে আসব (Flattening)
+       
         if (strcmp(child->token, "Statement List") == 0) {
             for (int i = 0; i < child->childCount; i++) {
                 if (parent->childCount < 40) {
@@ -49,7 +48,7 @@ void addChild(struct TreeNode* parent, struct TreeNode* child) {
                     parent->childCount++;
                 }
             }
-            free(child); // অস্থায়ী লিস্ট নোডটি মেমোরি থেকে মুক্ত করে দিলাম
+            free(child); 
         } else {
             parent->children[parent->childCount] = child;
             parent->childCount++;
@@ -57,11 +56,11 @@ void addChild(struct TreeNode* parent, struct TreeNode* child) {
     }
 }
 
-// স্যাম্পল স্ক্রিনশটের মতো হুবহু উইন্ডোজ-সেফ ক্লিন ট্রি প্রিন্টার
+
 void printParseTree(struct TreeNode* node, int depth) {
     if (node == NULL) return;
     
-    // ইনডেন্টেশন তৈরি
+    
     for (int i = 0; i < depth; i++) {
         if (i == depth - 1) {
             printf("  |__ "); 
@@ -72,7 +71,7 @@ void printParseTree(struct TreeNode* node, int depth) {
     
     printf("%s\n", node->token);
     
-    // সব চাইল্ডদের জন্য রিকার্সন কল
+    
     for (int i = 0; i < node->childCount; i++) {
         printParseTree(node->children[i], depth + 1);
     }
@@ -92,14 +91,14 @@ void appendLex(const char* type, const char* text) {
 
 void logSyntaxError(const char* msg) {
     char temp[300];
-    sprintf(temp, "❌ SYNTAX ERROR at line %d: %s\n\n", yylineno, msg);
+    sprintf(temp, " SYNTAX ERROR at line %d: %s\n\n", yylineno, msg);
     strcat(parseLogBuffer, temp);
     syntaxErrors++;
 }
 
 void logSemanticError(const char* varName, const char* reason) {
     char temp[300];
-    sprintf(temp, "❌ SEMANTIC ERROR at line %d: %s '%s'\n\n", yylineno, reason, varName);
+    sprintf(temp, " SEMANTIC ERROR at line %d: %s '%s'\n\n", yylineno, reason, varName);
     strcat(parseLogBuffer, temp);
     semanticErrors++;
 }
@@ -708,9 +707,9 @@ int main() {
     printf("-----------------------------------------------------------------------\n");
     
     if (syntaxErrors > 0 || semanticErrors > 0) {
-        printf("❌ Status: ANALYSIS FAILED\n");
+        printf(" Status: ANALYSIS FAILED\n");
     } else {
-        printf("✅ Status: ANALYSIS SUCCESSFUL\n");
+        printf(" Status: ANALYSIS SUCCESSFUL\n");
     }
     printf("=======================================================================\n");
 
